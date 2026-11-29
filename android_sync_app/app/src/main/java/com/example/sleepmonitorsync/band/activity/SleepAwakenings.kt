@@ -5,23 +5,29 @@ import com.example.sleepmonitorsync.VersionedLog
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
- * Real awakenings versus turning over in bed.
+ * Real awakenings (got out of bed) versus restlessness.
  *
  * The sleep file carries stage packets (type 0x11): a sequence of 2-byte pairs
  * `[stage][minutes]` laid end to end from bedtime (stage high nibble 0 = awake, 1 and 2 = sleep
- * stages). Verified on a real capture (v103, night 25->26.11): the minutes add up to
- * (wake - bed) / 60 and the number of awake pairs equals the wake count of the type 0x10 summary.
- * The file holds several revisions of the night; the longest packet is the final one.
+ * stages). Verified on real captures: the minutes add up to (wake - bed) / 60 and the number of
+ * awake pairs equals the wake count of the type 0x10 summary. The file holds several revisions of
+ * the night; the longest packet is the final one.
  *
- * An awakening counts as "got up" only when the band recorded at least [MIN_STEPS] steps while the
- * awake segment lasted or within [WINDOW_SECONDS] after it ended; fewer steps means the sleeper just
- * turned over. (v104 looked only at the first 2 minutes of a segment and missed a real getting-up
- * at 05:22 inside the 05:05-05:28 segment of the night 26->27.11.)
+ * The band does NOT record steps while it considers the wearer asleep (checked on the night 28->29.11:
+ * the daily counter stayed at 134 from 02:05 to 09:56 although the owner walked about 50 steps at
+ * 09:06). So steps cannot be the criterion. What separates real getting-up from turning over in the
+ * data: the awake segment is long. Calibration so far (three nights, two real events): the segments
+ * that contained a real getting-up lasted 23 and 16 minutes, all others 11 minutes or less.
+ * An awakening therefore counts when its segment lasts at least [MIN_DURATION_MINUTES], or when
+ * [MIN_STEPS] steps were recorded during it or within [WINDOW_SECONDS] after it (should the band
+ * ever report them). Steps and heart rate of every segment are logged for further calibration.
  */
 object SleepAwakenings {
 
+    const val MIN_DURATION_MINUTES = 15
     const val MIN_STEPS = 10
     const val WINDOW_SECONDS = 120
 
@@ -29,20 +35,33 @@ object SleepAwakenings {
 
     data class Awakening(val startSeconds: Int, val durationMinutes: Int)
 
-    data class Decision(val awakening: Awakening, val steps: Int, val counted: Boolean)
+    enum class Reason {
+        /** The awake segment lasts at least [MIN_DURATION_MINUTES]. */
+        LONG_SEGMENT,
+
+        /** A short segment with at least [MIN_STEPS] recorded steps. */
+        STEPS,
+
+        /** Short segment without steps: the sleeper just turned over. */
+        TURNED_OVER,
+    }
+
+    data class Decision(
+        val awakening: Awakening,
+        val steps: Int,
+        val heartRateAvg: Int?,
+        val heartRateMax: Int?,
+        val reason: Reason,
+    ) {
+        val counted: Boolean get() = reason != Reason.TURNED_OVER
+    }
 
     enum class Source {
-        /** Awakenings with fewer than [MIN_STEPS] steps were dropped. */
-        STEP_FILTER,
+        /** Awakenings were decoded from the stage packets and judged by [Reason]. */
+        SEGMENT_RULE,
 
         /** The stage list could not be decoded consistently: the band's own wake count is used. */
         BAND_WAKE_COUNT_NO_STAGES,
-
-        /**
-         * This sync fetched no minute sample inside the night (bed..wake), so "no steps" cannot be
-         * told from "no data": the band's own wake count is used.
-         */
-        BAND_WAKE_COUNT_NO_MINUTE_DATA,
     }
 
     data class Evaluation(val count: Int, val source: Source, val decisions: List<Decision>)
@@ -81,42 +100,81 @@ object SleepAwakenings {
         return if (awakenings.size == wakeCount) awakenings else null
     }
 
-    /** Steps recorded from the start of each awakening until [WINDOW_SECONDS] after its end. */
-    fun evaluateSteps(awakenings: List<Awakening>, samples: Collection<ActivitySample>): List<Decision> =
+    /**
+     * Judges every awakening: its length, the steps recorded while it lasted or within
+     * [WINDOW_SECONDS] after it ended, and the heart rate during it (diagnostics only).
+     */
+    fun evaluateSegments(awakenings: List<Awakening>, samples: Collection<ActivitySample>): List<Decision> =
         awakenings.map { awakening ->
-            val end = awakening.startSeconds + awakening.durationMinutes * 60 + WINDOW_SECONDS
+            val end = awakening.startSeconds + awakening.durationMinutes * 60
             val steps = samples
-                .filter { it.timestampSeconds in awakening.startSeconds..end }
+                .filter { it.timestampSeconds in awakening.startSeconds..(end + WINDOW_SECONDS) }
                 .sumOf { it.steps ?: 0 }
-            Decision(awakening, steps, steps >= MIN_STEPS)
+            val heartRates = samples
+                .filter { it.timestampSeconds in awakening.startSeconds..end }
+                .mapNotNull { it.heartRate?.takeIf { bpm -> bpm > 0 } }
+            val reason = when {
+                awakening.durationMinutes >= MIN_DURATION_MINUTES -> Reason.LONG_SEGMENT
+                steps >= MIN_STEPS -> Reason.STEPS
+                else -> Reason.TURNED_OVER
+            }
+            Decision(
+                awakening,
+                steps,
+                if (heartRates.isEmpty()) null else heartRates.average().toInt(),
+                heartRates.maxOrNull(),
+                reason,
+            )
         }
 
     fun evaluate(sleep: SleepDetailsParser.SleepSummary, samples: Collection<ActivitySample>): Evaluation {
         val awakenings = sleep.awakenings
-        if (awakenings == null) return Evaluation(sleep.wakeCount, Source.BAND_WAKE_COUNT_NO_STAGES, emptyList())
-        val nightSamples = samples.count { it.timestampSeconds in sleep.bedTimeSeconds..sleep.wakeupTimeSeconds }
-        if (nightSamples == 0) return Evaluation(sleep.wakeCount, Source.BAND_WAKE_COUNT_NO_MINUTE_DATA, emptyList())
-        val decisions = evaluateSteps(awakenings, samples)
-        return Evaluation(decisions.count { it.counted }, Source.STEP_FILTER, decisions)
+            ?: return Evaluation(sleep.wakeCount, Source.BAND_WAKE_COUNT_NO_STAGES, emptyList())
+        val decisions = evaluateSegments(awakenings, samples)
+        return Evaluation(decisions.count { it.counted }, Source.SEGMENT_RULE, decisions)
     }
 
-    /** The number of awakenings to upload for [sleep]; logs how it was reached. */
-    fun resolve(sleep: SleepDetailsParser.SleepSummary, samples: Collection<ActivitySample>): Int {
-        val evaluation = evaluate(sleep, samples)
-        val time = SimpleDateFormat("MM-dd HH:mm", Locale.US)
-        evaluation.decisions.forEach { d ->
-            VersionedLog.i(
-                TAG,
-                "Awakening ${time.format(Date(d.awakening.startSeconds * 1000L))} (${d.awakening.durationMinutes} min): " +
-                    "steps=${d.steps} during it and ${WINDOW_SECONDS}s after -> " +
-                    (if (d.counted) "got up" else "turned over")
-            )
+    /** Human-readable lines (Russian, for the sync log window) explaining how the count was reached. */
+    fun describe(
+        sleep: SleepDetailsParser.SleepSummary,
+        evaluation: Evaluation,
+        timeZone: TimeZone = TimeZone.getDefault(),
+    ): List<String> {
+        if (evaluation.source == Source.BAND_WAKE_COUNT_NO_STAGES) {
+            return listOf("🛏 Пробуждения: фазы сна не разобраны, берём число браслета = ${sleep.wakeCount}")
         }
-        VersionedLog.i(
-            TAG,
-            "Awakenings: band wakeCount=${sleep.wakeCount}, counted=${evaluation.count}, source=${evaluation.source}, " +
-                "minuteSamples=${samples.size}, inNight=${samples.count { it.timestampSeconds in sleep.bedTimeSeconds..sleep.wakeupTimeSeconds }}"
+        val time = SimpleDateFormat("HH:mm", Locale.US).apply { this.timeZone = timeZone }
+        val lines = mutableListOf(
+            "🛏 Пробуждения: браслет ${sleep.wakeCount}, вставал ${evaluation.count} " +
+                "(сегмент от $MIN_DURATION_MINUTES мин или от $MIN_STEPS шагов)"
         )
+        evaluation.decisions.forEach { d ->
+            val heartRate = if (d.heartRateAvg != null) "${d.heartRateAvg}/${d.heartRateMax}" else "—"
+            val verdict = when (d.reason) {
+                Reason.LONG_SEGMENT -> "вставал (долго)"
+                Reason.STEPS -> "вставал (шаги)"
+                Reason.TURNED_OVER -> "перевернулся"
+            }
+            lines += "   ${time.format(Date(d.awakening.startSeconds * 1000L))} · ${d.awakening.durationMinutes} мин · " +
+                "шаги ${d.steps} · пульс $heartRate → $verdict"
+        }
+        return lines
+    }
+
+    /**
+     * The number of awakenings to upload for [sleep]. Every explanatory line goes to Logcat and to
+     * [report] (the sync log window), so thresholds can be calibrated on real nights.
+     */
+    fun resolve(
+        sleep: SleepDetailsParser.SleepSummary,
+        samples: Collection<ActivitySample>,
+        report: (String) -> Unit = {},
+    ): Int {
+        val evaluation = evaluate(sleep, samples)
+        describe(sleep, evaluation).forEach { line ->
+            VersionedLog.i(TAG, line)
+            report(line)
+        }
         return evaluation.count
     }
 }

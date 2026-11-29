@@ -1,6 +1,8 @@
 package com.example.sleepmonitorsync.band.activity
 
+import com.example.sleepmonitorsync.band.activity.SleepAwakenings.Reason
 import com.example.sleepmonitorsync.band.activity.SleepAwakenings.Source
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -9,8 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Real stage packets of the night 25->26.11.2026 captured with v103: bed 01:16, wake 07:53
- * (397 minutes), four awake segments of 4, 4, 4 and 1 minutes.
+ * Real data. Night 25->26.11.2026 (v103 capture): bed 01:16, wake 07:53, four awake segments of
+ * 4, 4, 4 and 1 minutes, the owner did not get up. Night 26->27.11: the owner got up once at 05:22,
+ * inside the 23-minute segment 05:05-05:28. Night 28->29.11: got up once at 09:06, inside the
+ * 16-minute segment 08:55-09:11. The band records no steps while it considers the wearer asleep.
  */
 class SleepAwakeningsTest {
 
@@ -26,10 +30,22 @@ class SleepAwakeningsTest {
     private fun night(awakenings: List<SleepAwakenings.Awakening>?, wakeCount: Int = 4) =
         SleepDetailsParser.SleepSummary(bed, wake, 384, wakeCount, awakenings = awakenings)
 
-    private fun sample(offsetMinutes: Int, steps: Int?, plusSeconds: Int = 0) =
-        ActivitySample(bed + offsetMinutes * 60 + plusSeconds, steps)
+    private fun segment(offsetMinutes: Int, minutes: Int) = SleepAwakenings.Awakening(bed + offsetMinutes * 60, minutes)
 
-    private val awakenings get() = SleepAwakenings.decode(bed, wake, 4, listOf(stage3, stage4, stage5))!!
+    private fun sample(offsetMinutes: Int, steps: Int? = null, heartRate: Int? = null, plusSeconds: Int = 0) =
+        ActivitySample(bed + offsetMinutes * 60 + plusSeconds, steps, heartRate)
+
+    // Night 28->29: awake segments 4, 5, 4, 1, 11, 16 and 11 minutes; the 16-minute one was the real getting-up.
+    private val night2829 = listOf(
+        segment(0, 4), segment(68, 5), segment(168, 4), segment(270, 1),
+        segment(350, 11), segment(411, 16), segment(472, 11),
+    )
+
+    // Night 26->27: 6, 4, 11, 11, 4, 23, 1 and 1 minutes; the 23-minute one was the real getting-up.
+    private val night2627 = listOf(
+        segment(0, 6), segment(61, 4), segment(121, 11), segment(164, 11),
+        segment(243, 4), segment(303, 23), segment(364, 1), segment(426, 1),
+    )
 
     @Test
     fun decodesAwakeningsFromTheLongestStagePacket() {
@@ -49,74 +65,92 @@ class SleepAwakeningsTest {
     }
 
     @Test
-    fun noStepsMeansTurnedOver() {
-        val evaluation = SleepAwakenings.evaluate(night(awakenings), listOf(sample(0, 0)))
+    fun nightWithoutGettingUpGivesZero() {
+        val decoded = SleepAwakenings.decode(bed, wake, 4, listOf(stage3, stage4, stage5))
+        val evaluation = SleepAwakenings.evaluate(night(decoded), emptyList())
         assertEquals(0, evaluation.count)
-        assertEquals(Source.STEP_FILTER, evaluation.source)
+        assertEquals(Source.SEGMENT_RULE, evaluation.source)
+        assertTrue(evaluation.decisions.all { it.reason == Reason.TURNED_OVER })
     }
 
     @Test
-    fun tenStepsDuringTheAwakeningCountAsGotUp() {
-        val evaluation = SleepAwakenings.evaluate(
-            night(awakenings),
-            listOf(sample(74, 4), sample(75, 3), sample(77, 3), sample(152, 9), sample(159, 50), sample(273, 5)),
+    fun onlyTheLongSegmentIsGettingUpOnTheRealNights() {
+        val first = SleepAwakenings.evaluate(night(night2627, wakeCount = 8), emptyList())
+        assertEquals(1, first.count)
+        assertEquals(23, first.decisions.single { it.counted }.awakening.durationMinutes)
+
+        val second = SleepAwakenings.evaluate(night(night2829, wakeCount = 7), emptyList())
+        assertEquals(1, second.count)
+        assertEquals(16, second.decisions.single { it.counted }.awakening.durationMinutes)
+        assertEquals(Reason.LONG_SEGMENT, second.decisions.single { it.counted }.reason)
+    }
+
+    @Test
+    fun thresholdIsFifteenMinutes() {
+        val decisions = SleepAwakenings.evaluateSegments(listOf(segment(0, 14), segment(30, 15)), emptyList())
+        assertFalse(decisions[0].counted)
+        assertTrue(decisions[1].counted)
+        assertEquals(Reason.LONG_SEGMENT, decisions[1].reason)
+    }
+
+    @Test
+    fun recordedStepsStillCountAShortSegment() {
+        val short = segment(100, 5) // ends at +105 min, the step window ends 120 s later
+        val counted = SleepAwakenings.evaluateSegments(listOf(short), listOf(sample(102, steps = 6), sample(107, steps = 4)))
+        assertEquals(10, counted[0].steps)
+        assertEquals(Reason.STEPS, counted[0].reason)
+
+        val tooFew = SleepAwakenings.evaluateSegments(listOf(short), listOf(sample(102, steps = 9)))
+        assertEquals(Reason.TURNED_OVER, tooFew[0].reason)
+
+        val tooLate = SleepAwakenings.evaluateSegments(listOf(short), listOf(sample(108, steps = 50)))
+        assertEquals(Reason.TURNED_OVER, tooLate[0].reason) // 3 min after the end is outside the window
+
+        val unknown = SleepAwakenings.evaluateSegments(listOf(short), listOf(sample(102, steps = null)))
+        assertEquals(0, unknown[0].steps)
+    }
+
+    @Test
+    fun heartRateIsCollectedPerSegment() {
+        val decisions = SleepAwakenings.evaluateSegments(
+            listOf(segment(100, 5), segment(200, 5)),
+            listOf(
+                sample(101, heartRate = 70), sample(103, heartRate = 90), sample(104, heartRate = 0),
+                sample(150, heartRate = 120), // between the segments
+            ),
         )
-        assertEquals(1, evaluation.count)
-        assertTrue(evaluation.decisions[0].counted)
-        assertEquals(10, evaluation.decisions[0].steps) // 74..78 min is the segment, steps at +3 min are inside
-        assertFalse(evaluation.decisions[1].counted) // 9 steps; the 50 come after the segment end + 2 min
-        assertFalse(evaluation.decisions[2].counted)
+        assertEquals(80, decisions[0].heartRateAvg)
+        assertEquals(90, decisions[0].heartRateMax)
+        assertNull(decisions[1].heartRateAvg)
+        assertNull(decisions[1].heartRateMax)
     }
 
     @Test
-    fun windowEndsTwoMinutesAfterTheSegmentEnd() {
-        val first = awakenings[1] // starts at +152 min, lasts 4 min
-        val atTheEdge = SleepAwakenings.evaluateSteps(listOf(first), listOf(sample(158, 10)))
-        assertTrue(atTheEdge[0].counted) // exactly segment end + 120 s
-        val pastTheEdge = SleepAwakenings.evaluateSteps(listOf(first), listOf(sample(159, 10)))
-        assertFalse(pastTheEdge[0].counted)
-    }
-
-    @Test
-    fun gettingUpLateInALongAwakeningIsCounted() {
-        // Night 26->27.11: awake segment 05:05-05:28 (23 min); the real getting-up was at 05:22.
-        val long = SleepAwakenings.Awakening(bed + 300 * 60, 23)
-        val gotUp = SleepAwakenings.evaluateSteps(listOf(long), listOf(sample(317, 12), sample(318, 8)))
-        assertEquals(20, gotUp[0].steps)
-        assertTrue(gotUp[0].counted)
-        val lyingAwake = SleepAwakenings.evaluateSteps(listOf(long), listOf(sample(330, 40)))
-        assertFalse(lyingAwake[0].counted) // steps long after the segment are not part of it
-    }
-
-    @Test
-    fun unknownStepsAreIgnored() {
-        val evaluation = SleepAwakenings.evaluate(night(awakenings), listOf(sample(335, null), sample(335, 30, 60)))
-        assertEquals(1, evaluation.count)
-        assertTrue(evaluation.decisions[3].counted)
-    }
-
-    @Test
-    fun fallsBackToBandWakeCountWithoutUsableData() {
-        val noMinuteData = SleepAwakenings.evaluate(night(awakenings), emptyList())
-        assertEquals(4, noMinuteData.count)
-        assertEquals(Source.BAND_WAKE_COUNT_NO_MINUTE_DATA, noMinuteData.source)
-
-        val outsideTheNight = SleepAwakenings.evaluate(
-            night(awakenings),
-            listOf(ActivitySample(bed - 3600, 20), ActivitySample(wake + 600, 8)),
-        )
-        assertEquals(4, outsideTheNight.count)
-        assertEquals(Source.BAND_WAKE_COUNT_NO_MINUTE_DATA, outsideTheNight.source)
-
-        val noStages = SleepAwakenings.evaluate(night(null), listOf(sample(74, 50)))
-        assertEquals(4, noStages.count)
-        assertEquals(Source.BAND_WAKE_COUNT_NO_STAGES, noStages.source)
+    fun undecodableStagesFallBackToTheBandWakeCount() {
+        val evaluation = SleepAwakenings.evaluate(night(null, wakeCount = 7), listOf(sample(74, steps = 50)))
+        assertEquals(7, evaluation.count)
+        assertEquals(Source.BAND_WAKE_COUNT_NO_STAGES, evaluation.source)
     }
 
     @Test
     fun nightWithoutAwakeningsGivesZero() {
-        val evaluation = SleepAwakenings.evaluate(night(emptyList(), wakeCount = 0), listOf(sample(0, 0)))
+        val evaluation = SleepAwakenings.evaluate(night(emptyList(), wakeCount = 0), emptyList())
         assertEquals(0, evaluation.count)
-        assertEquals(Source.STEP_FILTER, evaluation.source)
+        assertEquals(Source.SEGMENT_RULE, evaluation.source)
+    }
+
+    @Test
+    fun describeExplainsEverySegment() {
+        val utc = TimeZone.getTimeZone("UTC")
+        val sleep = night(listOf(segment(0, 4), segment(100, 16)), wakeCount = 2)
+        val lines = SleepAwakenings.describe(sleep, SleepAwakenings.evaluate(sleep, listOf(sample(105, heartRate = 88))), utc)
+        assertEquals(3, lines.size)
+        assertTrue(lines[0].contains("браслет 2") && lines[0].contains("вставал 1"))
+        assertTrue(lines[1].contains("4 мин") && lines[1].contains("перевернулся"))
+        assertTrue(lines[2].contains("16 мин") && lines[2].contains("88/88") && lines[2].contains("вставал"))
+
+        val fallback = SleepAwakenings.describe(night(null, wakeCount = 7), SleepAwakenings.evaluate(night(null, wakeCount = 7), emptyList()), utc)
+        assertEquals(1, fallback.size)
+        assertTrue(fallback[0].contains("7"))
     }
 }

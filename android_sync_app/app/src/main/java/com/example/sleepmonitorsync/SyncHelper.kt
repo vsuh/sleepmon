@@ -88,7 +88,7 @@ object SyncHelper {
             }
             onStatus("📊 Получено файлов: ${result.filesReceived}, минутных записей: ${result.perMinuteSamples.size}, daily-summary: ${result.dailySummaries.size}, sleep-файлов: ${result.sleepSummaries.size}, unsupported: ${result.filesUnsupported}")
 
-            val days = aggregateBandSamples(context, result.perMinuteSamples, result.dailySummaries, result.sleepSummaries)
+            val days = aggregateBandSamples(context, result.perMinuteSamples, result.dailySummaries, result.sleepSummaries, onStatus)
             if (days.isNotEmpty()) {
                 SyncQueue.enqueue(
                     context,
@@ -176,6 +176,7 @@ object SyncHelper {
         samples: List<ActivitySample>,
         summaries: List<com.example.sleepmonitorsync.band.activity.DailySummary>,
         sleepSummaries: List<SleepDetailsParser.SleepSummary>,
+        onStatus: (String) -> Unit,
     ): List<BandDayAggregate> {
         val unique = samples.groupBy { it.timestampSeconds }
             .mapValues { (_, sameMinute) ->
@@ -298,9 +299,10 @@ object SyncHelper {
                     )
                     durationMinutes / 60.0
                 } ?: 0.0,
-                // v104: only awakenings with at least 10 steps within 2 minutes count as "got up";
-                // falls back to the band's wake count when the stage list or minute data is unusable.
-                sleepAwakenings = sleep?.let { SleepAwakenings.resolve(it, unique) } ?: 0,
+                // v106: an awakening counts as "got up" when its segment lasts 15+ minutes (or 10+ steps are
+                // recorded); falls back to the band's wake count when the stage list is unusable.
+                // The per-segment details also go to the sync log window via onStatus.
+                sleepAwakenings = sleep?.let { SleepAwakenings.resolve(it, unique, onStatus) } ?: 0,
             )
         }
     }
