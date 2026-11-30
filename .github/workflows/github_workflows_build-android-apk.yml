@@ -34,7 +34,7 @@ jobs:
           test -x "$SDKMANAGER"
 
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          
+
           set +o pipefail 
           if yes | "$SDKMANAGER" --licenses; then
               LICENSE_STATUS=0 
@@ -102,8 +102,8 @@ jobs:
 
       - name: Build release APK
         working-directory: android_sync_app
-        run: ./gradlew assembleRelease --no-daemon
 
+        run: bash ./gradlew assembleRelease --no-daemon
       - name: Verify APK signature
         shell: bash
         run: |
