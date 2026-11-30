@@ -1,0 +1,106 @@
+name: Build Android release APK
+
+on:
+  push:
+    paths:
+      - android_sync_app/app/src/main/java/com/example/sleepmonitorsync/AppVersion.kt
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Build signed release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare release signing files
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+
+          required = (
+              "ANDROID_KEYSTORE_BASE64",
+              "ANDROID_KEYSTORE_PASSWORD",
+              "ANDROID_KEY_ALIAS",
+              "ANDROID_KEY_PASSWORD",
+          )
+          missing = [name for name in required if not os.environ.get(name)]
+          if missing:
+              raise SystemExit("Missing repository Actions secret(s): " + ", ".join(missing))
+
+          # app/build.gradle.kts expects this file outside the repository checkout.
+          secrets_dir = Path(os.environ["GITHUB_WORKSPACE"]) / "../../_secrets/sleepmon-apk"
+          secrets_dir.mkdir(parents=True, exist_ok=True)
+
+          keystore = base64.b64decode(os.environ["ANDROID_KEYSTORE_BASE64"])
+          if not keystore:
+              raise SystemExit("Decoded keystore is empty")
+          (secrets_dir / "sleepmon-release.jks").write_bytes(keystore)
+
+          def escape_property(value):
+              for char in ("\\", " ", ":", "=", "#", "!"):
+                  value = value.replace(char, "\\" + char)
+              return value.replace("\n", "\\n").replace("\r", "\\r")
+
+          properties = {
+              "storeFile": "sleepmon-release.jks",
+              "storePassword": os.environ["ANDROID_KEYSTORE_PASSWORD"],
+              "keyAlias": os.environ["ANDROID_KEY_ALIAS"],
+              "keyPassword": os.environ["ANDROID_KEY_PASSWORD"],
+          }
+          (secrets_dir / "keystore.properties").write_text(
+              "".join(f"{key}={escape_property(value)}\n" for key, value in properties.items()),
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Build release APK
+        working-directory: android_sync_app
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          APK="android_sync_app/app/build/outputs/sleepmon/sleepmon.apk"
+          test -f "$APK"
+          BUILD_TOOLS_DIR=$(find "$ANDROID_SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          test -n "$BUILD_TOOLS_DIR"
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK"
+
+      - name: Read app version
+        id: version
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/.*const val NUMBER *= *\([0-9][0-9]*\).*/\1/p' \
+            android_sync_app/app/src/main/java/com/example/sleepmonitorsync/AppVersion.kt)
+          test -n "$VERSION"
+          echo "number=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sleepmon-v${{ steps.version.outputs.number }}
+          path: android_sync_app/app/build/outputs/sleepmon/sleepmon.apk
+          if-no-files-found: error
