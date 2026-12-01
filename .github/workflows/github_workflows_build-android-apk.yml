@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 jobs:
@@ -122,6 +122,27 @@ jobs:
             android_sync_app/app/src/main/java/com/example/sleepmonitorsync/AppVersion.kt)
           test -n "$VERSION"
           echo "number=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Publish APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.number }}
+        shell: bash
+        run: |
+          TAG="v${VERSION}"
+          APK="android_sync_app/app/build/outputs/sleepmon/sleepmon.apk"
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "Sleep Monitor $TAG" \
+              --notes "Автоматическая сборка Android-приложения."
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
