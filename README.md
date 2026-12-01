@@ -7,6 +7,9 @@ title: Sleep Monitor
 
 # Sleep Monitor
 
+[![Android APK](https://img.shields.io/github/v/release/vsuh/sleepmon?label=APK)](https://github.com/vsuh/sleepmon/releases/latest)
+[![Build Android APK](https://github.com/vsuh/sleepmon/actions/workflows/github_workflows_build-android-apk.yml/badge.svg)](https://github.com/vsuh/sleepmon/actions/workflows/github_workflows_build-android-apk.yml)
+
 Личный дневник сна, пульса, активности и самочувствия.
 
 Система работает так:
