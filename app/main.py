@@ -16,6 +16,7 @@ from app.steps import merge_steps_total
 from app.obsidian import ObsidianFetchError
 from app.note_template import NOTES_TEMPLATE
 from app.date_labels import format_date_label
+from app.notes_view import split_dataview, join_dataview
 
 # ---------- Logging ----------
 # `docker compose logs -t` timestamps are Docker's own daemon-level log
@@ -173,6 +174,19 @@ app.mount("/static", StaticFiles(directory=static_dir), name="static")
 templates = Jinja2Templates(directory=templates_dir)
 
 
+def _static_version() -> str:
+    """Changes whenever style.css changes, so phones do not keep a stale cached copy."""
+    import hashlib
+    try:
+        with open(os.path.join(static_dir, "style.css"), "rb") as f:
+            return hashlib.md5(f.read()).hexdigest()[:8]
+    except OSError:
+        return "0"
+
+
+templates.env.globals["static_version"] = _static_version()
+
+
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
     return Response(
@@ -321,7 +335,8 @@ async def index(request: Request, background_tasks: BackgroundTasks, date: str =
                 for k in data.keys():
                     if k in frontmatter:
                         data[k] = frontmatter[k]
-                data["notes"] = parts[2].replace("## Заметки\n\n", "").strip()
+                # The dataview summary block is not shown in the "Заметки" field (/save puts it back).
+                data["notes"] = split_dataview(parts[2].replace("## Заметки\n\n", "").strip())[1]
 
     recent_dates = get_recent_dates(5)
 
@@ -448,7 +463,10 @@ async def save(request: Request,
     final_well_being = well_being if well_being_changed else existing["well_being"]
     final_sleep_quality = sleep_quality if sleep_quality_changed else existing["sleep_quality"]
     final_alco = alco if alco_changed else existing["alco"]
-    final_notes = notes if notes_changed else existing["notes"]
+    # The form shows only the user's own text; the dataview summary block of the CURRENT note
+    # is put back in front of it when the text was edited (otherwise the note is kept as is).
+    existing_dataview_block, _ = split_dataview(existing["notes"])
+    final_notes = join_dataview(existing_dataview_block, notes) if notes_changed else existing["notes"]
 
     frontmatter = {
         "project": "sleepmon",
