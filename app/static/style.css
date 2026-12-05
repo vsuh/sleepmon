@@ -619,11 +619,12 @@ h2 {
 
 /* History: weekend rows (сб, вс) get a warm amber tint. The previous
    "row colour + rgb(16, 8, 0)" was almost invisible against the blue-gray base
-   (~rgb(26, 36, 54)), so the tint is now a translucent amber that reads as a
-   real highlight. Alcohol rows keep their purple background. */
+   (~rgb(26, 36, 54)); 12% amber was still too faint on a dark screen, so the
+   tint is now strong enough to read as a real background. Alcohol rows keep
+   their purple background. */
 @media (min-width: 701px) {
     .history-table tbody tr.is-weekend td {
-        background-color: rgba(251, 146, 60, 0.12);
+        background-color: rgba(251, 146, 60, 0.22);
     }
 
     /* Date cell now also holds the weekday ("пн 16.11"): widen it, take the width from neighbours (sum stays 100%) */
@@ -639,11 +640,11 @@ h2 {
 
 @media (max-width: 700px) {
     .history-table tbody tr.is-weekend {
-        background: rgba(251, 146, 60, 0.12);
+        background: rgba(251, 146, 60, 0.22);
     }
 
     .history-table tbody tr.is-weekend td.history-date {
-        background: rgba(251, 146, 60, 0.16);
+        background: rgba(251, 146, 60, 0.26);
     }
 }
 

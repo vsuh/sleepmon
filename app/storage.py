@@ -201,7 +201,7 @@ def _merge_obsidian_owned_fields(source_content: str, obsidian_content: str | No
     if obsidian_metadata.get("cssclasses"):
         source_metadata["cssclasses"] = obsidian_metadata["cssclasses"]
     elif "cssclasses" not in source_metadata:
-        source_metadata["cssclasses"] = ["slp-record-file"]
+        source_metadata["cssclasses"] = ["sm-record"]
 
     yaml_content = yaml.safe_dump(source_metadata, sort_keys=False, allow_unicode=True)
     return f"---\n{yaml_content}---{obsidian_body}"
