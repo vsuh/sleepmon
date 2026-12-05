@@ -197,6 +197,12 @@ def _merge_obsidian_owned_fields(source_content: str, obsidian_content: str | No
             sorted(restored_missing_fields),
         )
 
+    # Card styling lives only in the Obsidian note; keep it when merging.
+    if obsidian_metadata.get("cssclasses"):
+        source_metadata["cssclasses"] = obsidian_metadata["cssclasses"]
+    elif "cssclasses" not in source_metadata:
+        source_metadata["cssclasses"] = ["slp-record-file"]
+
     yaml_content = yaml.safe_dump(source_metadata, sort_keys=False, allow_unicode=True)
     return f"---\n{yaml_content}---{obsidian_body}"
 

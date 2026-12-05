@@ -373,7 +373,6 @@ async def history(request: Request):
             rows.append(parse_history_row(date_str, None))
     return templates.TemplateResponse(request, "history.html", {
         "rows": rows,
-        "today": datetime.date.today().isoformat(),
     })
 
 
@@ -472,6 +471,7 @@ async def save(request: Request,
         "project": "sleepmon",
         "created": date,
         "related": build_related_link(date),
+        "cssclasses": ["slp-record-file"],
         "sleep_hours": final_sleep_hours,
         "pulse_avg_day": final_pulse_avg_day,
         "pulse_avg_sleep": final_pulse_avg_sleep,
@@ -616,6 +616,7 @@ async def sync_endpoint(request: Request,
         "project": "sleepmon",
         "created": date,
         "related": build_related_link(date),
+        "cssclasses": ["slp-record-file"],
         "sleep_hours": final_sleep_hours,
         "pulse_avg_day": final_pulse_avg_day,
         "pulse_avg_sleep": final_pulse_avg_sleep,
