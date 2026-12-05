@@ -75,11 +75,6 @@ h1 {
     text-decoration: none;
 }
 
-.storage-sync-link:hover {
-    color: var(--text-main);
-    text-decoration: underline;
-}
-
 .btn-outline {
     text-decoration: none;
     color: var(--text-muted);
@@ -88,11 +83,6 @@ h1 {
     border-radius: 8px;
     font-size: 0.875rem;
     transition: all 0.2s ease;
-}
-
-.btn-outline:hover {
-    background: rgba(255, 255, 255, 0.05);
-    color: var(--text-main);
 }
 
 .form-group {
@@ -157,10 +147,6 @@ input[type="range"]::-webkit-slider-thumb {
     transition: transform 0.1s ease;
 }
 
-input[type="range"]::-webkit-slider-thumb:hover {
-    transform: scale(1.2);
-}
-
 input[type="range"]::-webkit-slider-runnable-track {
     width: 100%;
     height: 6px;
@@ -220,12 +206,6 @@ button {
     gap: 0.5rem;
 }
 
-.btn-sync:hover {
-    background: rgba(139, 92, 246, 0.25);
-    border-color: rgba(139, 92, 246, 0.5);
-    box-shadow: 0 0 15px rgba(139, 92, 246, 0.2);
-}
-
 .btn-save {
     width: 100%;
     background: linear-gradient(135deg, var(--primary), #2563eb);
@@ -233,11 +213,6 @@ button {
     padding: 1rem;
     box-shadow: var(--glow);
     margin-top: 1rem;
-}
-
-.btn-save:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 0 25px rgba(59, 130, 246, 0.5);
 }
 
 .btn-save:active {
@@ -354,12 +329,6 @@ h2 {
     border-radius: 14px;
     line-height: 1;
     overflow: visible;
-}
-
-.date-nav-button:hover {
-    background: rgba(59, 130, 246, 0.14);
-    border-color: rgba(59, 130, 246, 0.35);
-    color: var(--primary);
 }
 
 .today-nav-button {
@@ -487,18 +456,9 @@ h2 {
     border-bottom: 0;
 }
 
-.history-table tbody tr:hover td {
-    background-color: rgba(59, 130, 246, 0.08);
-}
-
-.history-table tbody tr.has-alcohol td,
-.history-table tbody tr.has-alcohol:hover td {
+.history-table tbody tr.has-alcohol td {
     background-color: rgb(34, 29, 72) !important;
     background-image: none;
-}
-
-.history-table tbody tr.is-today td {
-    box-shadow: inset 0 1px rgba(96, 165, 250, 0.45), inset 0 -1px rgba(96, 165, 250, 0.45);
 }
 
 .history-table .numeric {
@@ -509,10 +469,6 @@ h2 {
     color: #60a5fa;
     text-decoration: none;
     font-weight: 600;
-}
-
-.history-table .history-date a:hover {
-    text-decoration: underline;
 }
 
 .history-table .alcohol-cell {
@@ -651,14 +607,9 @@ h2 {
         font-weight: 700;
     }
 
-    .history-table tbody tr.has-alcohol td,
-    .history-table tbody tr.has-alcohol:hover td {
+    .history-table tbody tr.has-alcohol td {
         background-color: rgb(34, 29, 72) !important;
         background-image: none;
-    }
-
-    .history-table tbody tr.is-today td.history-date {
-        box-shadow: inset 0 2px rgba(96, 165, 250, 0.5);
     }
 
     .history-table .alcohol-cell {
@@ -666,15 +617,13 @@ h2 {
     }
 }
 
-/* History: weekend rows (сб, вс) get a warmer, lighter background: the row colour + rgb(16, 8, 0).
-   Base row colour is about rgb(26, 36, 54) (card over page background), phone card about rgb(32, 42, 59). */
+/* History: weekend rows (сб, вс) get a warm amber tint. The previous
+   "row colour + rgb(16, 8, 0)" was almost invisible against the blue-gray base
+   (~rgb(26, 36, 54)), so the tint is now a translucent amber that reads as a
+   real highlight. Alcohol rows keep their purple background. */
 @media (min-width: 701px) {
     .history-table tbody tr.is-weekend td {
-        background-color: rgb(42, 44, 54);
-    }
-
-    .history-table tbody tr.is-weekend:hover td {
-        background-color: rgb(46, 52, 70);
+        background-color: rgba(251, 146, 60, 0.12);
     }
 
     /* Date cell now also holds the weekday ("пн 16.11"): widen it, take the width from neighbours (sum stays 100%) */
@@ -690,7 +639,11 @@ h2 {
 
 @media (max-width: 700px) {
     .history-table tbody tr.is-weekend {
-        background: rgb(48, 50, 59);
+        background: rgba(251, 146, 60, 0.12);
+    }
+
+    .history-table tbody tr.is-weekend td.history-date {
+        background: rgba(251, 146, 60, 0.16);
     }
 }
 
