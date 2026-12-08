@@ -1,6 +1,7 @@
 import unittest
 
-from app.notes_view import join_dataview, split_dataview
+from app.note_template import NOTES_TEMPLATE
+from app.notes_view import ensure_dataview_block, join_dataview, split_dataview
 
 BLOCK = '```dataview\ntable without id\nsleep_hours as "Сон",\nchoice(alco, "✔️", "&nbsp;") as "А"\n\nWHERE file.path = this.file.path\n```'
 
@@ -55,6 +56,25 @@ class JoinDataviewTests(unittest.TestCase):
         original = f"{BLOCK}\n\nнапример так"
         block, text = split_dataview(original)
         self.assertEqual(join_dataview(block, text), original)
+
+
+class EnsureDataviewBlockTests(unittest.TestCase):
+    def test_adds_template_to_empty_body(self):
+        self.assertEqual(ensure_dataview_block("", NOTES_TEMPLATE), NOTES_TEMPLATE)
+
+    def test_adds_template_in_front_of_user_text(self):
+        self.assertEqual(
+            ensure_dataview_block("моя заметка", NOTES_TEMPLATE),
+            f"{NOTES_TEMPLATE}\n\nмоя заметка",
+        )
+
+    def test_keeps_existing_block_unchanged(self):
+        body = f"{BLOCK}\n\nмоя заметка"
+        self.assertEqual(ensure_dataview_block(body, NOTES_TEMPLATE), body)
+
+    def test_does_not_duplicate_the_template(self):
+        body = f"{NOTES_TEMPLATE}\n\nмоя заметка"
+        self.assertEqual(ensure_dataview_block(body, NOTES_TEMPLATE), body)
 
 
 if __name__ == "__main__":

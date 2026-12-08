@@ -16,7 +16,7 @@ from app.steps import merge_steps_total
 from app.obsidian import ObsidianFetchError
 from app.note_template import NOTES_TEMPLATE
 from app.date_labels import format_date_label
-from app.notes_view import split_dataview, join_dataview
+from app.notes_view import split_dataview, join_dataview, ensure_dataview_block
 
 # ---------- Logging ----------
 # `docker compose logs -t` timestamps are Docker's own daemon-level log
@@ -113,6 +113,22 @@ def parse_note(content: str | None) -> dict:
 
 
 app = FastAPI()
+
+
+@app.middleware("http")
+async def no_store_html(request: Request, call_next):
+    """HTML is personalized (PIN session) and must not be kept by phones.
+
+    Without this a phone can keep showing an old /history or form page —
+    including an old stylesheet URL and an old weekend/highlight CSS — after
+    a deploy. Static assets keep their own versioned URLs/cache policy.
+    """
+    response = await call_next(request)
+    if response.headers.get("content-type", "").startswith("text/html"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 HOURLY_SYNC_TASK: asyncio.Task | None = None
 
 
@@ -466,6 +482,9 @@ async def save(request: Request,
     # is put back in front of it when the text was edited (otherwise the note is kept as is).
     existing_dataview_block, _ = split_dataview(existing["notes"])
     final_notes = join_dataview(existing_dataview_block, notes) if notes_changed else existing["notes"]
+    # A note that has no dataview block yet (created before the template existed)
+    # must not stay that way: add the summary on every write.
+    final_notes = ensure_dataview_block(final_notes, NOTES_TEMPLATE)
 
     frontmatter = {
         "project": "sleepmon",
@@ -573,6 +592,9 @@ async def sync_endpoint(request: Request,
         )
 
     existing = parse_note(content)
+    # A note created before the dataview template existed gets the summary on
+    # the next sync instead of staying without one.
+    existing["notes"] = ensure_dataview_block(existing["notes"], NOTES_TEMPLATE)
 
     # Sleep fields (sleep_hours, sleep_awakenings, pulse_avg_sleep) describe one night.
     # While the night is in progress the band re-sends it with growing duration

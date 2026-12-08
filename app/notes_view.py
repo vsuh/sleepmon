@@ -1,4 +1,6 @@
-"""Keeps the dataview summary block of a daily note out of the web form's "Заметки" field."""
+"""Keeps the dataview summary block of a daily note out of the web form's "Заметки" field,
+and puts it back (or restores it) when the note is written.
+"""
 
 from __future__ import annotations
 
@@ -30,3 +32,17 @@ def join_dataview(block: str, text: str | None) -> str:
     if not text:
         return block
     return f"{block}\n\n{text}"
+
+
+def ensure_dataview_block(notes: str | None, template: str) -> str:
+    """Return the notes body with a dataview summary block.
+
+    An existing block is kept exactly as it is (including its position); only a
+    body without any dataview block gets the template block in front. This is
+    used on write paths so a note created before the template existed still
+    gets the summary instead of staying without one.
+    """
+    block, _ = split_dataview(notes)
+    if block:
+        return notes or ""
+    return join_dataview(template, notes)
