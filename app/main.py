@@ -16,6 +16,7 @@ from app.steps import merge_steps_total
 from app.obsidian import ObsidianFetchError
 from app.note_template import NOTES_TEMPLATE
 from app.date_labels import format_date_label
+from app.indexes import ensure_indexes
 from app.notes_view import split_dataview, join_dataview, ensure_dataview_block
 
 # ---------- Logging ----------
@@ -507,6 +508,10 @@ async def save(request: Request,
     success = storage.save_note_content(date, note_content)
 
     if success:
+        try:
+            ensure_indexes(date)
+        except Exception:
+            logger.exception("❌ /save: index creation failed for %s; day note is saved", date)
         set_note_cache(date, note_content)
         logger.info(
             f"✅ /save: note for {date} saved successfully "
@@ -679,6 +684,10 @@ async def sync_endpoint(request: Request,
                 ),
             )
 
+        try:
+            ensure_indexes(date)
+        except Exception:
+            logger.exception("❌ /sync: index creation failed for %s; day note is saved", date)
         set_note_cache(date, saved_content or note_content)
         logger.info(
             f"✅ /sync: note for {date} saved and verified "

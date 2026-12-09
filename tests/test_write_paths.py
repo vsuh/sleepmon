@@ -2,11 +2,14 @@ import os
 import shutil
 import tempfile
 import unittest
+from contextlib import contextmanager
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 import app.storage as storage
 from app.config import APP_PIN
+from app.indexes import ensure_indexes, render_month_index, render_year_index
 from app.main import app
 
 
@@ -78,6 +81,26 @@ class WritePathTests(unittest.TestCase):
         body = content.split("## Заметки\n\n", 1)[1]
         self.assertTrue(body.startswith("```dataview"))
 
+    def test_sync_new_note_gets_template_block(self):
+        response = self._sync("2026-12-14")
+        self.assertEqual(response.status_code, 200)
+        content = self.note("2026-12-14")
+        self.assertIn("```dataview", content)
+        body = content.split("## Заметки\n\n", 1)[1]
+        self.assertTrue(body.startswith("```dataview"))
+
+    def test_save_calls_ensure_indexes(self):
+        with patch("app.main.ensure_indexes") as mock:
+            response = self._save("2027-01-15")
+        self.assertEqual(response.status_code, 200)
+        mock.assert_called_once_with("2027-01-15")
+
+    def test_sync_calls_ensure_indexes(self):
+        with patch("app.main.ensure_indexes") as mock:
+            response = self._sync("2027-01-16")
+        self.assertEqual(response.status_code, 200)
+        mock.assert_called_once_with("2027-01-16")
+
     def test_save_adds_missing_block_to_existing_note(self):
         storage.sqlite_save(
             "2026-12-12",
@@ -110,6 +133,95 @@ class WritePathTests(unittest.TestCase):
         self.assertIn(block, content)
         self.assertEqual(content.count("```dataview"), 1)
         self.assertIn("моя заметка", content)
+
+
+class IndexCreationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self._old_service = storage.STORAGE_SERVICE
+        self.addCleanup(setattr, storage, "STORAGE_SERVICE", self._old_service)
+        storage.STORAGE_SERVICE = "obsidian"
+        self.store = {}
+        self.puts = []
+
+    @contextmanager
+    def _fake_obsidian(self):
+        def put(path, content):
+            self.puts.append(path)
+            self.store[path] = content
+            return True
+
+        with patch(
+            "app.indexes.obsidian.get_note_content_by_path",
+            side_effect=self.store.get,
+        ), patch(
+            "app.indexes.obsidian.put_note",
+            side_effect=put,
+        ):
+            yield
+
+    def test_creates_year_and_month_indexes(self):
+        with self._fake_obsidian():
+            ensure_indexes("2027-01-15")
+        self.assertEqual(
+            set(self.store),
+            {
+                "55-sleepmon/index-2027.md",
+                "55-sleepmon/2027/index-01.md",
+            },
+        )
+        month = self.store["55-sleepmon/2027/index-01.md"]
+        self.assertIn("Январь 2027", month)
+        self.assertIn("янв. 2027", month)
+        self.assertIn("index-2027", month)
+        self.assertNotIn("__YEAR__", month)
+        self.assertNotIn("__CREATED__", month)
+        year = self.store["55-sleepmon/index-2027.md"]
+        self.assertIn("2027", year)
+        self.assertNotIn("__YEAR__", year)
+        self.assertNotIn("__CREATED__", year)
+
+    def test_existing_indexes_are_not_overwritten(self):
+        self.store["55-sleepmon/index-2027.md"] = "OLD YEAR"
+        self.store["55-sleepmon/2027/index-01.md"] = "OLD MONTH"
+        with self._fake_obsidian():
+            ensure_indexes("2027-01-15")
+        self.assertEqual(self.store["55-sleepmon/index-2027.md"], "OLD YEAR")
+        self.assertEqual(self.store["55-sleepmon/2027/index-01.md"], "OLD MONTH")
+        self.assertEqual(self.puts, [])
+
+    def test_second_run_is_idempotent(self):
+        with self._fake_obsidian():
+            ensure_indexes("2027-01-15")
+            first = dict(self.store)
+            puts_after_first = list(self.puts)
+            ensure_indexes("2027-01-15")
+        self.assertEqual(self.puts, puts_after_first)
+        self.assertEqual(self.store, first)
+
+    def test_sqlite_does_not_write_indexes(self):
+        storage.STORAGE_SERVICE = "sqlite"
+        with self._fake_obsidian():
+            ensure_indexes("2027-01-15")
+        self.assertEqual(self.store, {})
+        self.assertEqual(self.puts, [])
+
+    def test_render_month_index_uses_month_names(self):
+        text = render_month_index("2027", 1, created="2027-01-01")
+        self.assertIn("Январь 2027", text)
+        self.assertIn("янв. 2027", text)
+        self.assertNotIn("Декабрь", text)
+        self.assertNotIn("__TITLE_MONTH_FULL__", text)
+        self.assertNotIn("__HEADING_MONTH__", text)
+        self.assertNotIn("__YEAR__", text)
+        self.assertNotIn("__CREATED__", text)
+
+    def test_render_year_index_uses_year(self):
+        text = render_year_index("2027", created="2027-01-01")
+        self.assertIn("2027г.", text)
+        self.assertNotIn("__YEAR__", text)
+        self.assertNotIn("__CREATED__", text)
 
 
 class HtmlCacheTests(unittest.TestCase):

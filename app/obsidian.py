@@ -37,25 +37,13 @@ def _note_path(date_str: str) -> str:
     return f"55-sleepmon/{year}/{month}/{date_str}.md"
 
 
-def get_note_content(date_str: str) -> str | None:
+def _get_note_content_by_path(path: str) -> str | None:
+    """Read a note by its vault-relative path.
+
+    Returns None only when Obsidian answers 404 (the note really is absent).
+    Any other failure raises ObsidianFetchError so callers do not mistake
+    "Obsidian is down" for "new note".
     """
-    Прочитать содержимое заметки за указанную дату.
-
-    Args:
-        date_str: Дата в формате YYYY-MM-DD.
-
-    Returns:
-        Текст заметки в формате markdown, либо None если заметки
-        действительно нет (404 от Obsidian).
-
-    Raises:
-        ObsidianFetchError: если Obsidian недоступен или вернул
-            неожиданный статус — то есть мы НЕ можем достоверно сказать,
-            есть заметка или нет. Вызывающий код не должен в этом случае
-            молча трактовать это как "новая заметка", чтобы не затереть
-            реальные данные, если она на самом деле существует.
-    """
-    path = _note_path(date_str)
     url = f"{OBSIDIAN_BASE_URL}/vault/{path}"
     headers = {"Authorization": f"Bearer {OBSIDIAN_API_KEY}"}
 
@@ -81,6 +69,61 @@ def get_note_content(date_str: str) -> str | None:
     raise ObsidianFetchError(f"Unexpected status {response.status_code} for {path}")
 
 
+def get_note_content_by_path(path: str) -> str | None:
+    """Read a note by its vault-relative path, or None if it does not exist."""
+    return _get_note_content_by_path(path)
+
+
+def get_note_content(date_str: str) -> str | None:
+    """
+    Прочитать содержимое заметки за указанную дату.
+
+    Args:
+        date_str: Дата в формате YYYY-MM-DD.
+
+    Returns:
+        Текст заметки в формате markdown, либо None если заметки
+        действительно нет (404 от Obsidian).
+
+    Raises:
+        ObsidianFetchError: если Obsidian недоступен или вернул
+            неожиданный статус — то есть мы НЕ можем достоверно сказать,
+            есть заметка или нет. Вызывающий код не должен в этом случае
+            молча трактовать это как "новая заметка", чтобы не затереть
+            реальные данные, если она на самом деле существует.
+    """
+    return _get_note_content_by_path(_note_path(date_str))
+
+
+def put_note(path: str, content: str) -> bool:
+    """Создать или полностью перезаписать заметку по пути в vault.
+
+    Использует PUT /vault/{path} — Obsidian Local REST API создаёт
+    недостающие папки автоматически.
+
+    Args:
+        path: Путь заметки относительно корня vault, например
+            "55-sleepmon/2026/12/2026-12-09.md".
+        content: Полное содержимое файла (frontmatter + тело).
+
+    Returns:
+        True при успешном сохранении, False при ошибке.
+    """
+    url = f"{OBSIDIAN_BASE_URL}/vault/{path}"
+    headers = {
+        "Authorization": f"Bearer {OBSIDIAN_API_KEY}",
+        "Content-Type": "text/markdown"
+    }
+
+    try:
+        with httpx.Client(verify=False) as client:
+            response = client.put(url, headers=headers, content=content.encode("utf-8"))
+            return response.status_code in (200, 201, 204)
+    except Exception as e:
+        logger.warning("Error saving note %s to Obsidian: %s", path, e)
+        return False
+
+
 def save_note_content(date_str: str, content: str) -> bool:
     """
     Создать или полностью перезаписать заметку за указанную дату.
@@ -95,17 +138,4 @@ def save_note_content(date_str: str, content: str) -> bool:
     Returns:
         True при успешном сохранении, False при ошибке.
     """
-    path = _note_path(date_str)
-    url = f"{OBSIDIAN_BASE_URL}/vault/{path}"
-    headers = {
-        "Authorization": f"Bearer {OBSIDIAN_API_KEY}",
-        "Content-Type": "text/markdown"
-    }
-
-    try:
-        with httpx.Client(verify=False) as client:
-            response = client.put(url, headers=headers, content=content.encode("utf-8"))
-            return response.status_code in (200, 201, 204)
-    except Exception as e:
-        print(f"Error saving note to obsidian: {e}")
-        return False
+    return put_note(_note_path(date_str), content)
