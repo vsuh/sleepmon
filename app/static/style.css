@@ -456,11 +456,6 @@ h2 {
     border-bottom: 0;
 }
 
-.history-table tbody tr.has-alcohol td {
-    background-color: rgb(34, 29, 72) !important;
-    background-image: none;
-}
-
 .history-table .numeric {
     text-align: right;
 }
@@ -611,18 +606,13 @@ h2 {
         font-weight: 700;
     }
 
-    .history-table tbody tr.has-alcohol td {
-        background-color: rgb(34, 29, 72) !important;
-        background-image: none;
-    }
-
     .history-table .alcohol-cell {
         justify-content: flex-end;
     }
 }
 
 /* History: weekend rows (сб, вс) get a cool blue-gray tint. Alcohol rows
-   keep their purple background; their date link is brown. */
+   are marked only by brown date text; no row background. */
 @media (min-width: 701px) {
     .history-table tbody tr.is-weekend td {
         background-color: rgba(61, 87, 132, 0.18);
