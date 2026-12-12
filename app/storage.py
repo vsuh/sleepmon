@@ -16,7 +16,9 @@ from typing import Callable
 import yaml
 
 from app import obsidian
+from app.note_template import NOTES_TEMPLATE
 from app.obsidian import ObsidianFetchError
+from app.notes_view import ensure_note_dataview_block
 
 logger = logging.getLogger("sleepmon.storage")
 
@@ -97,7 +99,18 @@ def get_note_content(date_str: str) -> str | None:
 
 def save_note_content(date_str: str, content: str) -> bool:
     _, saver = _backend(STORAGE_SERVICE)
-    return saver(date_str, content)
+    return _save_note(date_str, content, saver)
+
+
+def _save_note(date_str: str, content: str, saver) -> bool:
+    """Write a daily note and guarantee its dataview summary block.
+
+    The block is added on the storage write path itself, not only in the HTTP
+    handlers, so a new note created through any caller of this function (or
+    through a monthly sync) has the summary even if the caller did not ensure
+    it. Existing blocks are preserved unchanged.
+    """
+    return saver(date_str, ensure_note_dataview_block(content, NOTES_TEMPLATE))
 
 
 def _other_service() -> str:
@@ -243,13 +256,13 @@ def sync_month(
                 target_content = _merge_obsidian_owned_fields(primary, secondary)
 
             if secondary != target_content:
-                if not secondary_save(date_str, target_content):
+                if not _save_note(date_str, target_content, secondary_save):
                     raise RuntimeError(
                         f"Failed to write {date_str} to {secondary_name}"
                     )
                 copied += 1
         elif secondary is not None:
-            if not primary_save(date_str, secondary):
+            if not _save_note(date_str, secondary, primary_save):
                 raise RuntimeError(
                     f"Failed to bootstrap {date_str} into {STORAGE_SERVICE}"
                 )

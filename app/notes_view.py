@@ -46,3 +46,29 @@ def ensure_dataview_block(notes: str | None, template: str) -> str:
     if block:
         return notes or ""
     return join_dataview(template, notes)
+
+
+def ensure_note_dataview_block(content: str | None, template: str) -> str:
+    """Add the dataview block to a complete note (frontmatter + body).
+
+    This is the single place used by the storage write path, so every new note
+    written through it gets the summary block even if a caller forgot to pass
+    it to ``ensure_dataview_block``. The block is inserted after the
+    ``## Заметки`` heading; an existing block is preserved unchanged.
+    """
+    if not content:
+        return content or ""
+    if not content.startswith("---"):
+        return content
+    parts = content.split("---", 2)
+    if len(parts) < 3:
+        return content
+    frontmatter, body = parts[1], parts[2]
+    marker = "## Заметки"
+    idx = body.find(marker)
+    if idx == -1:
+        return content
+    head = body[:idx]
+    rest = body[idx + len(marker):].lstrip("\n")
+    ensured = ensure_dataview_block(rest, template)
+    return f"---{frontmatter}---{head}{marker}\n\n{ensured}"

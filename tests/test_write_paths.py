@@ -1,3 +1,4 @@
+import datetime
 import os
 import shutil
 import tempfile
@@ -117,6 +118,44 @@ class WritePathTests(unittest.TestCase):
         response = self._save("2026-12-13")
         self.assertEqual(response.status_code, 200)
         content = self.note("2026-12-13")
+        self.assertIn("```dataview", content)
+        body = content.split("## Заметки\n\n", 1)[1]
+        self.assertTrue(body.startswith("```dataview"))
+
+    def test_storage_save_adds_missing_block(self):
+        content = "---\nproject: sleepmon\n---\n\n## Заметки\n\n"
+        self.assertTrue(storage.save_note_content("2026-12-15", content))
+        saved = self.note("2026-12-15")
+        self.assertIn("```dataview", saved)
+        body = saved.split("## Заметки\n\n", 1)[1]
+        self.assertTrue(body.startswith("```dataview"))
+
+    def test_sync_month_adds_block_when_copying_note(self):
+        storage.sqlite_save(
+            "2026-12-11",
+            "---\nproject: sleepmon\n---\n\n## Заметки\n\n",
+        )
+        store = {}
+
+        def put(path, content):
+            store[path] = content
+            return True
+
+        with patch(
+            "app.storage.obsidian.get_note_content",
+            return_value=None,
+        ), patch(
+            "app.storage.obsidian.put_note",
+            side_effect=put,
+        ):
+            result = storage.sync_month(
+                "2026-12",
+                through_date=datetime.date(2026, 12, 11),
+            )
+
+        self.assertEqual(result["copied"], 1)
+        content = store.get("55-sleepmon/2026/12/2026-12-11.md")
+        self.assertIsNotNone(content)
         self.assertIn("```dataview", content)
         body = content.split("## Заметки\n\n", 1)[1]
         self.assertTrue(body.startswith("```dataview"))
