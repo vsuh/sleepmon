@@ -102,10 +102,12 @@ jobs:
           PY
 
       - name: Build release APK
+        id: build
         working-directory: android_sync_app
 
         run: bash ./gradlew assembleRelease --no-daemon
       - name: Verify APK signature
+        id: verify
         shell: bash
         run: |
           APK="android_sync_app/app/build/outputs/sleepmon/sleepmon.apk"
@@ -176,3 +178,25 @@ jobs:
               });
               core.info(`Deleted old artifact: ${artifact.name}`);
             }
+
+      - name: Notify Telegram
+        if: always()
+        env:
+          TG_TOKEN: ${{ secrets.TG_TOKEN }}
+          TG_CHAT: ${{ secrets.TG_CHAT }}
+        shell: bash
+        run: |
+          BUILD="${{ steps.build.outcome }}"
+          VERIFY="${{ steps.verify.outcome }}"
+          VERSION="v${{ steps.version.outputs.number }}"
+          TEXT="Sleep Monitor Android build: ${{ job.status }}
+          version: ${VERSION}
+          build: ${BUILD}
+          verify: ${VERIFY}
+          run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          commit: ${{ github.sha }}"
+
+          curl -fsS -X POST "https://api.telegram.org/bot${TG_TOKEN}/sendMessage" \
+            -H "Content-Type: application/x-www-form-urlencoded" \
+            --data-urlencode "chat_id=${TG_CHAT}" \
+            --data-urlencode "text=${TEXT}"
