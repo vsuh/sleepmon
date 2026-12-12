@@ -3,11 +3,14 @@ package com.example.sleepmonitorsync
 import com.example.sleepmonitorsync.VersionedLog
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.Instant
@@ -47,7 +51,7 @@ class MainActivity : ComponentActivity() {
          * 2026-09-15 - see 10-projects/sleep-monitor/task.md "process rule" entry).
          * Format: "vN (ДД.ММ.ГГГГ) - краткое описание изменения".
          */
-        val APP_BUILD_TAG = AppVersion.buildTag("direct SPP; UI cleanup")
+        val APP_BUILD_TAG = AppVersion.buildTag("direct SPP; UI cleanup; Server URL link")
         val LOG_TAG = AppVersion.logTag("SleepMonitor")
     }
 
@@ -114,15 +118,25 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
-                while (isActive) {
-                    refreshQueue()
-                    refreshHistory()
-                    refreshWorkDiagnostics()
-                    delay(2000L)
-                }
-            }
+                            while (isActive) {
+                                refreshQueue()
+                                refreshHistory()
+                                refreshWorkDiagnostics()
+                                delay(2000L)
+                            }
+                        }
 
-            Surface(
+                        fun openServerUrl() {
+                            if (serverUrl.isBlank()) return
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(serverUrl))
+                            try {
+                                context.startActivity(intent)
+                            } catch (e: Exception) {
+                                status = "Не удалось открыть ${serverUrl}: ${e.message}"
+                            }
+                        }
+
+                        Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = MaterialTheme.colorScheme.background,
             ) {
@@ -191,35 +205,47 @@ class MainActivity : ComponentActivity() {
                     SyncHistoryTable(history, queue)
 
                     Spacer(modifier = Modifier.height(20.dp))
-                    Button(
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
-                                android.content.pm.PackageManager.PERMISSION_GRANTED
-                            ) {
-                                requestBluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
-                            } else {
-                                CoroutineScope(Dispatchers.Main).launch {
-                                    status = "Синхронизация с Xiaomi Band..."
-                                    try {
-                                        SyncHelper.performBandSync(this@MainActivity, serverUrl, serverUrlBackup, appPin) { newStatus ->
-                                            status = newStatus
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Button(
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                                                        checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) !=
+                                                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                                                    ) {
+                                                        requestBluetoothPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                                                    } else {
+                                                        CoroutineScope(Dispatchers.Main).launch {
+                                                            status = "Синхронизация с Xiaomi Band..."
+                                                            try {
+                                                                SyncHelper.performBandSync(this@MainActivity, serverUrl, serverUrlBackup, appPin) { newStatus ->
+                                                                    status = newStatus
+                                                                }
+                                                            } finally {
+                                                                refreshQueue()
+                                                                refreshHistory()
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                            ) {
+                                                Text("Синхронизировать")
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Server URL",
+                                                color = MaterialTheme.colorScheme.primary,
+                                                textDecoration = TextDecoration.Underline,
+                                                modifier = Modifier.clickable { openServerUrl() },
+                                            )
                                         }
-                                    } finally {
-                                        refreshQueue()
-                                        refreshHistory()
-                                    }
-                                }
-                            }
-                        },
-                    ) {
-                        Text("Синхронизировать")
-                    }
-                    if (status.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(status)
-                    }
+                                        if (status.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(12.dp))
+                                            Text(status)
+                                        }
 
                     Spacer(modifier = Modifier.height(24.dp))
                     SyncQueueStatus(
