@@ -656,3 +656,11 @@ Commit версии: b335c8c.
 `python probe.py --start 2026-10-06 --end 2026-10-08`
 
 При проблеме Xiaomi login прислать только `sleep_cloud.json`. Ожидается поле `connect_error`, а не вторичный `client not initialized`. Если `connect()` пройдёт, появятся `raw_records` и/или `sessions` для анализа наличия сна в Cloud.
+## 2026-12-14 — пункт 31: поле веса
+
+- Веб-форма получила поле `Вес (кг)`, `/save` сохраняет его в frontmatter как `weight`, snapshot-aware merge не затирает актуальное значение при неизменённом поле.
+- При создании новой карточки `/sync` и `/save` берут вес из ближайшей более ранней записи с непустым `weight`; существующий вес карточки сохраняется.
+- `GET /api/note` и `/sync` ответ включают `weight`; `/history` содержит колонку веса; Dataview-шаблон показывает поле «Вес».
+- Reconciliation SQLite ↔ Obsidian сохраняет `weight` как ручное поле Obsidian.
+- Проверено: `py -3.11 -m unittest discover -s tests -v` — 48 тестов прошли. Реальный деплой и проверка на сервере не выполнялись.
+

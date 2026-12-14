@@ -2,7 +2,7 @@ import unittest
 
 from app.note_template import NOTES_TEMPLATE
 
-COLUMNS = ["Сон", "Спалось", "Пульс сна", "Пульс", "Шаги", "Вставал", "Самоч", "А"]
+COLUMNS = ["Сон", "Спалось", "Пульс сна", "Пульс", "Шаги", "Вставал", "Вес", "Самоч", "А"]
 
 
 class NotesTemplateTests(unittest.TestCase):

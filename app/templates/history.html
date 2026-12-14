@@ -30,6 +30,7 @@
                         <th scope="col">во сне</th>
                         <th scope="col">Пульс</th>
                         <th scope="col">Шагов</th>
+                        <th scope="col">Вес</th>
                         <th scope="col">Самоч.</th>
                         <th scope="col">А</th>
                     </tr>
@@ -49,6 +50,7 @@
                         <td data-label="во сне" class="numeric">{{ row.pulse_avg_sleep if row.pulse_avg_sleep not in (none, 0, '0') else '-' }}</td>
                         <td data-label="Пульс" class="numeric">{{ row.pulse_avg_day if row.pulse_avg_day not in (none, 0, '0') else '-' }}</td>
                         <td data-label="Шагов" class="numeric">{{ '{:,.0f}'.format(row.steps_total|float).replace(',', ' ') if row.steps_total not in (none, 0, '0') else '-' }}</td>
+                        <td data-label="Вес" class="numeric">{{ '%.1f'|format(row.weight|float) if row.weight is not none else '-' }}</td>
                         <td data-label="Самоч." class="numeric">{{ row.well_being if row.well_being is not none else '-' }}</td>
                         <td data-label="А" class="alcohol-cell">{% if row.alco %}✔{% endif %}</td>
                     </tr>

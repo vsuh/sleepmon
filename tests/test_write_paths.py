@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from contextlib import contextmanager
 from unittest.mock import patch
+import yaml
 
 from fastapi.testclient import TestClient
 
@@ -34,6 +35,7 @@ class WritePathTests(unittest.TestCase):
                 "pulse_avg_sleep": "65",
                 "steps_total": "3000",
                 "sleep_awakenings": "2",
+                "weight": "75.5",
                 "well_being": "9",
                 "sleep_quality": "9",
                 "alco": "false",
@@ -43,6 +45,7 @@ class WritePathTests(unittest.TestCase):
                 "original_pulse_avg_sleep": "",
                 "original_steps_total": "",
                 "original_sleep_awakenings": "0",
+                "original_weight": "",
                 "original_well_being": "9",
                 "original_sleep_quality": "9",
                 "original_alco": "false",
@@ -172,6 +175,35 @@ class WritePathTests(unittest.TestCase):
         self.assertIn(block, content)
         self.assertEqual(content.count("```dataview"), 1)
         self.assertIn("моя заметка", content)
+
+    def test_save_stores_weight(self):
+        response = self._save("2026-12-15")
+        self.assertEqual(response.status_code, 200)
+        content = self.note("2026-12-15")
+        metadata = yaml.safe_load(content.split("---", 2)[1])
+        self.assertEqual(metadata["weight"], 75.5)
+
+    def test_sync_inherits_weight_from_previous_card(self):
+        storage.sqlite_save(
+            "2026-12-13",
+            "---\nproject: sleepmon\nweight: 74.2\n---\n\n## Заметки\n\n",
+        )
+        response = self._sync("2026-12-14")
+        self.assertEqual(response.status_code, 200)
+        content = self.note("2026-12-14")
+        metadata = yaml.safe_load(content.split("---", 2)[1])
+        self.assertEqual(metadata["weight"], 74.2)
+
+    def test_sync_preserves_existing_weight(self):
+        storage.sqlite_save(
+            "2026-12-14",
+            "---\nproject: sleepmon\nweight: 76.1\n---\n\n## Заметки\n\n",
+        )
+        response = self._sync("2026-12-14")
+        self.assertEqual(response.status_code, 200)
+        content = self.note("2026-12-14")
+        metadata = yaml.safe_load(content.split("---", 2)[1])
+        self.assertEqual(metadata["weight"], 76.1)
 
 
 class IndexCreationTests(unittest.TestCase):

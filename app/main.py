@@ -90,6 +90,7 @@ def parse_note(content: str | None) -> dict:
         "well_being": 9,
         "sleep_quality": 9,
         "alco": False,
+        "weight": None,
         "notes": NOTES_TEMPLATE,
         "sleep_hours": 0,
         "steps_total": 0,
@@ -104,6 +105,8 @@ def parse_note(content: str | None) -> dict:
             result["well_being"] = frontmatter.get("well_being", 9)
             result["sleep_quality"] = frontmatter.get("sleep_quality", 9)
             result["alco"] = frontmatter.get("alco", False)
+            weight = frontmatter.get("weight")
+            result["weight"] = float(weight) if weight not in (None, "") else None
             result["notes"] = parts[2].replace("## Заметки\n\n", "").strip()
             result["sleep_hours"] = frontmatter.get("sleep_hours", 0)
             result["steps_total"] = frontmatter.get("steps_total", frontmatter.get("steps_1", 0) + frontmatter.get("steps_2", 0))
@@ -227,6 +230,23 @@ def get_recent_dates(n: int = 5) -> list[str]:
     today = datetime.date.today()
     return [(today - datetime.timedelta(days=i)).isoformat() for i in range(n)]
 
+
+def find_previous_weight(date_str: str) -> float | None:
+    """Find the weight from the nearest earlier daily note."""
+    target = datetime.date.fromisoformat(date_str)
+    for offset in range(1, 366):
+        previous = (target - datetime.timedelta(days=offset)).isoformat()
+        try:
+            content = storage.get_note_content(previous)
+        except ObsidianFetchError:
+            break
+        if content:
+            weight = parse_note(content)["weight"]
+            if weight not in (None, "", 0):
+                return float(weight)
+    return None
+
+
 def parse_history_row(date_str: str, content: str | None) -> dict:
     """Return a safe, display-ready row for the recent-days summary."""
     row = {
@@ -239,6 +259,7 @@ def parse_history_row(date_str: str, content: str | None) -> dict:
         "well_being": None,
         "sleep_quality": None,
         "alco": False,
+        "weight": None,
     }
     if not content or not content.startswith("---"):
         return row
@@ -254,7 +275,7 @@ def parse_history_row(date_str: str, content: str | None) -> dict:
         return row
     for key in (
         "sleep_hours", "pulse_avg_day", "pulse_avg_sleep", "steps_total",
-        "sleep_awakenings", "well_being", "sleep_quality",
+        "sleep_awakenings", "well_being", "sleep_quality", "weight",
     ):
         value = frontmatter.get(key)
         if value not in (None, ""):
@@ -341,6 +362,7 @@ async def index(request: Request, background_tasks: BackgroundTasks, date: str =
         "well_being": 9,
         "sleep_quality": 9,
         "alco": False,
+        "weight": "",
         "notes": ""
     }
 
@@ -354,6 +376,10 @@ async def index(request: Request, background_tasks: BackgroundTasks, date: str =
                         data[k] = frontmatter[k]
                 # The dataview summary block is not shown in the "Заметки" field (/save puts it back).
                 data["notes"] = split_dataview(parts[2].replace("## Заметки\n\n", "").strip())[1]
+    if content is None or data["weight"] in ("", None):
+        previous_weight = find_previous_weight(date)
+        if previous_weight is not None:
+            data["weight"] = previous_weight
 
     recent_dates = get_recent_dates(5)
 
@@ -406,6 +432,7 @@ async def save(request: Request,
                well_being: int = Form(9),
                sleep_quality: int = Form(9),
                alco: bool = Form(False),
+               weight: float = Form(0),
                notes: str = Form(""),
                original_sleep_hours: str = Form(""),
                original_pulse_avg_day: str = Form(""),
@@ -415,6 +442,7 @@ async def save(request: Request,
                original_well_being: str = Form("9"),
                original_sleep_quality: str = Form("9"),
                original_alco: str = Form("false"),
+               original_weight: str = Form(""),
                original_notes: str = Form(""),
                navigate: str = Form("save")):
     if not verify_session(request):
@@ -455,11 +483,18 @@ async def save(request: Request,
     def parse_bool_snapshot(value: str) -> bool:
         return value.strip().lower() in ("1", "true", "yes", "on")
 
+    def parse_optional_float_snapshot(value: str) -> float | None:
+        try:
+            return round(float(value), 1) if value.strip() else None
+        except ValueError:
+            return None
+
     submitted_sleep_hours = round(sleep_hours, 1)
     submitted_pulse_avg_day = pulse_avg_day
     submitted_pulse_avg_sleep = pulse_avg_sleep
     submitted_steps_total = steps_total
     submitted_sleep_awakenings = sleep_awakenings
+    submitted_weight = round(weight, 1) if weight > 0 else None
 
     sleep_hours_changed = submitted_sleep_hours != parse_float_snapshot(original_sleep_hours)
     pulse_avg_day_changed = submitted_pulse_avg_day != parse_int_snapshot(original_pulse_avg_day)
@@ -469,6 +504,7 @@ async def save(request: Request,
     well_being_changed = well_being != parse_int_snapshot(original_well_being)
     sleep_quality_changed = sleep_quality != parse_int_snapshot(original_sleep_quality)
     alco_changed = alco != parse_bool_snapshot(original_alco)
+    weight_changed = submitted_weight != parse_optional_float_snapshot(original_weight)
     notes_changed = notes != original_notes
 
     final_sleep_hours = submitted_sleep_hours if sleep_hours_changed else existing["sleep_hours"]
@@ -479,6 +515,9 @@ async def save(request: Request,
     final_well_being = well_being if well_being_changed else existing["well_being"]
     final_sleep_quality = sleep_quality if sleep_quality_changed else existing["sleep_quality"]
     final_alco = alco if alco_changed else existing["alco"]
+    final_weight = submitted_weight if weight_changed else existing["weight"]
+    if final_weight in (None, "", 0):
+        final_weight = find_previous_weight(date)
     # The form shows only the user's own text; the dataview summary block of the CURRENT note
     # is put back in front of it when the text was edited (otherwise the note is kept as is).
     existing_dataview_block, _ = split_dataview(existing["notes"])
@@ -499,7 +538,8 @@ async def save(request: Request,
         "sleep_awakenings": final_sleep_awakenings,
         "well_being": final_well_being,
         "sleep_quality": final_sleep_quality,
-        "alco": final_alco
+        "alco": final_alco,
+        "weight": final_weight
     }
 
     yaml_content = yaml.dump(frontmatter, sort_keys=False, allow_unicode=True)
@@ -644,6 +684,7 @@ async def sync_endpoint(request: Request,
         "created": date,
         "related": build_related_link(date),
         "cssclasses": ["sm-record"],
+        "weight": existing["weight"] if existing["weight"] not in (None, "", 0) else find_previous_weight(date),
         "sleep_hours": final_sleep_hours,
         "pulse_avg_day": final_pulse_avg_day,
         "pulse_avg_sleep": final_pulse_avg_sleep,
@@ -702,6 +743,7 @@ async def sync_endpoint(request: Request,
             "pulse_avg_sleep": saved["pulse_avg_sleep"],
             "steps_total": saved["steps_total"],
             "sleep_awakenings": saved["sleep_awakenings"],
+            "weight": saved["weight"],
         })
     else:
         logger.error(f"❌ /sync: failed to save note for {date} to Obsidian")
@@ -751,6 +793,7 @@ async def note_api(request: Request, date: str | None = None):
         "pulse_avg_day": note["pulse_avg_day"],
         "pulse_avg_sleep": note["pulse_avg_sleep"],
         "steps_total": note["steps_total"],
+        "weight": note["weight"],
         "well_being": note["well_being"],
         "sleep_quality": note["sleep_quality"],
         "alco": note["alco"],

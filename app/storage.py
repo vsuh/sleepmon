@@ -194,7 +194,7 @@ def _merge_obsidian_owned_fields(source_content: str, obsidian_content: str | No
         obsidian_metadata, obsidian_body = {}, "\n\n## Заметки\n\n"
 
     restored_missing_fields = []
-    for key in ("alco", "well_being", "sleep_quality"):
+    for key in ("alco", "well_being", "sleep_quality", "weight"):
         # SQLite is authoritative for the complete daily form. Obsidian may
         # override these user-entered fields when the key is present, but a
         # missing key is not a deletion signal: retain the SQLite value.

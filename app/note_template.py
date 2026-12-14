@@ -14,6 +14,7 @@ NOTES_TEMPLATE = (
     'pulse_avg_day as "Пульс",\n'
     'steps_total as "Шаги",\n'
     'sleep_awakenings as "Вставал",\n'
+    'weight as "Вес",\n'
     'well_being as "Самоч",\n'
     'choice(alco, "\u2714\ufe0f", "&nbsp;") as "А"\n'
     "\n"
