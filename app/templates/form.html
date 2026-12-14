@@ -53,9 +53,15 @@
                 </button>
             </div>
 
-            <div class="form-group">
-                <label>Сон (часов):</label>
-                <input type="number" step="0.1" name="sleep_hours" value="{{ data.sleep_hours }}">
+            <div class="form-row">
+                <div class="form-group">
+                    <label>Сон (часов):</label>
+                    <input type="number" step="0.1" name="sleep_hours" value="{{ data.sleep_hours }}">
+                </div>
+                <div class="form-group">
+                    <label>Вставал (раз):</label>
+                    <input type="number" name="sleep_awakenings" value="{{ data.sleep_awakenings|default(0) }}">
+                </div>
             </div>
 
             <div class="form-group">
@@ -69,29 +75,24 @@
 
             <div class="form-row">
                 <div class="form-group">
-                    <label>Вставал (раз):</label>
-                    <input type="number" name="sleep_awakenings" value="{{ data.sleep_awakenings|default(0) }}">
-                </div>
-                <div class="form-group">
                     <label>Пульс (сон):</label>
                     <input type="number" name="pulse_avg_sleep" value="{{ data.pulse_avg_sleep }}">
+                </div>
+                <div class="form-group">
+                    <label>Пульс (день):</label>
+                    <input type="number" name="pulse_avg_day" value="{{ data.pulse_avg_day }}">
                 </div>
             </div>
 
             <div class="form-row">
                 <div class="form-group">
-                    <label>Пульс (день):</label>
-                    <input type="number" name="pulse_avg_day" value="{{ data.pulse_avg_day }}">
-                </div>
-                <div class="form-group">
                     <label>Шаги за день:</label>
                     <input type="number" name="steps_total" value="{{ data.steps_total }}">
                 </div>
-            </div>
-
-            <div class="form-group">
-                <label>Вес (кг):</label>
-                <input type="number" step="0.1" name="weight" value="{{ data.weight|default('', true) }}">
+                <div class="form-group">
+                    <label>Вес (кг):</label>
+                    <input type="number" step="0.1" name="weight" value="{{ data.weight|default('', true) }}">
+                </div>
             </div>
 
             <div class="form-group">

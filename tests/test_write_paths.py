@@ -24,6 +24,18 @@ class WritePathTests(unittest.TestCase):
         self.client = TestClient(app)
         self.cookies = {"session_pin": APP_PIN}
 
+    def test_form_uses_two_column_numeric_rows(self):
+        response = self.client.get("/", cookies=self.cookies)
+        self.assertEqual(response.status_code, 200)
+        html = response.text
+        self.assertIn('<label>Сон (часов):</label>', html)
+        self.assertIn('<label>Вставал (раз):</label>', html)
+        self.assertIn('<label>Пульс (сон):</label>', html)
+        self.assertIn('<label>Пульс (день):</label>', html)
+        self.assertIn('<label>Шаги за день:</label>', html)
+        self.assertIn('<label>Вес (кг):</label>', html)
+        self.assertGreaterEqual(html.count('<div class="form-row">'), 3)
+
     def _save(self, date, notes=""):
         return self.client.post(
             "/save",
