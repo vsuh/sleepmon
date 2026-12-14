@@ -62,6 +62,15 @@ class MergeObsidianOwnedFieldsTests(unittest.TestCase):
         self.assertIn("Obsidian body", merged)
         self.assertNotIn("SQLite body", merged)
 
+    def test_weight_in_obsidian_overrides_empty_sqlite_value(self):
+        sqlite_note = "---\nproject: sleepmon\nweight: 0\n---\n\n## Заметки\n\n"
+        obsidian_note = "---\nproject: sleepmon\nweight: 85\n---\n\n## Заметки\n\n"
+
+        merged = _merge_obsidian_owned_fields(sqlite_note, obsidian_note)
+        metadata = self.metadata(merged)
+
+        self.assertEqual(metadata["weight"], 85)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,7 @@ import time
 import base64
 
 from app.config import APP_PIN
-from app import storage
+from app import storage, obsidian
 from app.steps import merge_steps_total
 from app.obsidian import ObsidianFetchError
 from app.note_template import NOTES_TEMPLATE
@@ -244,6 +244,15 @@ def find_previous_weight(date_str: str) -> float | None:
             weight = parse_note(content)["weight"]
             if weight not in (None, "", 0):
                 return float(weight)
+        if storage.STORAGE_SERVICE == "sqlite":
+            try:
+                obsidian_content = obsidian.get_note_content(previous)
+            except ObsidianFetchError:
+                obsidian_content = None
+            if obsidian_content:
+                weight = parse_note(obsidian_content)["weight"]
+                if weight not in (None, "", 0):
+                    return float(weight)
     return None
 
 
@@ -785,6 +794,9 @@ async def note_api(request: Request, date: str | None = None):
         raise HTTPException(status_code=404, detail=f"No note for {target_date}")
 
     note = parse_note(content)
+    weight = note["weight"]
+    if weight in (None, "", 0):
+        weight = find_previous_weight(target_date)
     return JSONResponse({
         "date": target_date,
         "storage": storage.STORAGE_SERVICE,
@@ -793,7 +805,7 @@ async def note_api(request: Request, date: str | None = None):
         "pulse_avg_day": note["pulse_avg_day"],
         "pulse_avg_sleep": note["pulse_avg_sleep"],
         "steps_total": note["steps_total"],
-        "weight": note["weight"],
+        "weight": weight,
         "well_being": note["well_being"],
         "sleep_quality": note["sleep_quality"],
         "alco": note["alco"],

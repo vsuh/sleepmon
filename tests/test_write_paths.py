@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 import app.storage as storage
 from app.config import APP_PIN
 from app.indexes import ensure_indexes, render_month_index, render_year_index
-from app.main import app
+from app.main import app, find_previous_weight
 
 
 class WritePathTests(unittest.TestCase):
@@ -23,6 +23,9 @@ class WritePathTests(unittest.TestCase):
         storage.SQLITE_PATH = os.path.join(self.tmp, "test.db")
         self.client = TestClient(app)
         self.cookies = {"session_pin": APP_PIN}
+        obsidian_patcher = patch("app.main.obsidian.get_note_content", return_value=None)
+        obsidian_patcher.start()
+        self.addCleanup(obsidian_patcher.stop)
 
     def test_form_uses_two_column_numeric_rows(self):
         response = self.client.get("/", cookies=self.cookies)
@@ -35,6 +38,20 @@ class WritePathTests(unittest.TestCase):
         self.assertIn('<label>Шаги за день:</label>', html)
         self.assertIn('<label>Вес (кг):</label>', html)
         self.assertGreaterEqual(html.count('<div class="form-row">'), 3)
+
+    def test_previous_weight_falls_back_to_obsidian_when_sqlite_card_is_empty(self):
+        obsidian_note = (
+            "---\n"
+            "project: sleepmon\n"
+            "weight: 85\n"
+            "---\n\n## Заметки\n\n"
+        )
+        with patch("app.main.storage.get_note_content", return_value=None), patch(
+            "app.main.obsidian.get_note_content",
+            return_value=obsidian_note,
+        ):
+            weight = find_previous_weight("2026-12-14")
+        self.assertEqual(weight, 85)
 
     def _save(self, date, notes=""):
         return self.client.post(
