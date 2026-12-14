@@ -110,6 +110,53 @@ class MergeObsidianOwnedFieldsTests(unittest.TestCase):
         self.assertEqual(metadata["weight"], 85)
         self.assertEqual(metadata["sleep_hours"], 8)
 
+    def test_sync_note_repairs_empty_fields_in_both_backends(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        old_service = storage.STORAGE_SERVICE
+        old_path = storage.SQLITE_PATH
+        self.addCleanup(setattr, storage, "STORAGE_SERVICE", old_service)
+        self.addCleanup(setattr, storage, "SQLITE_PATH", old_path)
+        storage.STORAGE_SERVICE = "sqlite"
+        storage.SQLITE_PATH = os.path.join(tmp, "test.db")
+
+        storage.sqlite_save(
+            "2026-12-14",
+            "---\nproject: sleepmon\nsleep_hours: 8\nweight: 85\n---\n\n## Заметки\n\n",
+        )
+        obsidian_note = (
+            "---\n"
+            "project: sleepmon\n"
+            "sleep_hours: 0\n"
+            "weight: 85\n"
+            "---\n\n## Заметки\n\n"
+        )
+
+        store = {}
+
+        def put(path, content):
+            store[path] = content
+            return True
+
+        with patch(
+            "app.storage.obsidian.get_note_content",
+            return_value=obsidian_note,
+        ), patch(
+            "app.storage.obsidian.put_note",
+            side_effect=put,
+        ):
+            result = storage.sync_note("2026-12-14")
+
+        self.assertTrue(result["updated_secondary"])
+        primary = yaml.safe_load(
+            storage.sqlite_get("2026-12-14").split("---", 2)[1]
+        )
+        self.assertEqual(primary["sleep_hours"], 8)
+        secondary = yaml.safe_load(
+            store["55-sleepmon/2026/12/2026-12-14.md"].split("---", 2)[1]
+        )
+        self.assertEqual(secondary["sleep_hours"], 8)
+
 
 if __name__ == "__main__":
     unittest.main()

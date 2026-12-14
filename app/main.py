@@ -710,6 +710,14 @@ async def sync_endpoint(request: Request,
     success = storage.save_note_content(date, note_content)
 
     if success:
+        try:
+            storage.sync_note(date)
+        except Exception as e:
+            logger.error(f"❌ /sync: primary write succeeded but storage reconciliation failed for {date}: {e}")
+            raise HTTPException(
+                status_code=502,
+                detail=f"Storage reconciliation failed for {date}: {e}",
+            )
         # Do not report success merely because the write request returned 2xx.
         # Read the note back from the source of truth (Obsidian) and verify that
         # the step counters actually persisted. This makes a deployment/API/cache

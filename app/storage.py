@@ -220,6 +220,76 @@ def _merge_obsidian_owned_fields(source_content: str, obsidian_content: str | No
     return f"---\n{yaml_content}---{obsidian_body}"
 
 
+def _merge_missing_fields(primary_content: str, secondary_content: str | None) -> str:
+    """Fill zero/missing fields in primary from secondary without overwriting primary values."""
+    def split_note(content: str, label: str) -> tuple[dict, str]:
+        if not content.startswith("---"):
+            raise RuntimeError(f"Cannot safely merge {label}: missing YAML frontmatter")
+        parts = content.split("---", 2)
+        if len(parts) < 3:
+            raise RuntimeError(f"Cannot safely merge {label}: incomplete YAML frontmatter")
+        metadata = yaml.safe_load(parts[1]) or {}
+        if not isinstance(metadata, dict):
+            raise RuntimeError(f"Cannot safely merge {label}: frontmatter is not a mapping")
+        return metadata, parts[2]
+
+    primary_metadata, primary_body = split_note(primary_content, "primary note")
+    if secondary_content is None:
+        return primary_content
+    secondary_metadata, secondary_body = split_note(secondary_content, "secondary note")
+
+    for key, value in secondary_metadata.items():
+        primary_value = primary_metadata.get(key)
+        if primary_value in (None, "", 0) and value not in (None, "", 0):
+            primary_metadata[key] = value
+
+    if not primary_body.strip():
+        primary_body = secondary_body
+
+    yaml_content = yaml.safe_dump(primary_metadata, sort_keys=False, allow_unicode=True)
+    return f"---\n{yaml_content}---{primary_body}"
+
+
+def sync_note(date_str: str) -> dict:
+    """Reconcile one daily note across both backends after a primary /sync write."""
+    primary_get, primary_save = _backend(STORAGE_SERVICE)
+    secondary_name = _other_service()
+    secondary_get, secondary_save = _backend(secondary_name)
+
+    primary = primary_get(date_str)
+    secondary = secondary_get(date_str)
+    if primary is None:
+        if secondary is None:
+            return {"date": date_str, "status": "missing"}
+        if not _save_note(date_str, secondary, primary_save):
+            raise RuntimeError(f"Failed to bootstrap {date_str} into {STORAGE_SERVICE}")
+        primary = secondary
+
+    if STORAGE_SERVICE == "sqlite" and secondary_name == "obsidian":
+        target_content = _merge_obsidian_owned_fields(primary, secondary)
+    else:
+        target_content = _merge_missing_fields(primary, secondary)
+
+    updated_primary = False
+    updated_secondary = False
+    if target_content != primary:
+        if not _save_note(date_str, target_content, primary_save):
+            raise RuntimeError(f"Failed to update {STORAGE_SERVICE} for {date_str}")
+        updated_primary = True
+    if target_content != secondary:
+        if not _save_note(date_str, target_content, secondary_save):
+            raise RuntimeError(f"Failed to update {secondary_name} for {date_str}")
+        updated_secondary = True
+
+    return {
+        "date": date_str,
+        "status": "synced",
+        "source": STORAGE_SERVICE,
+        "updated_primary": updated_primary,
+        "updated_secondary": updated_secondary,
+    }
+
+
 def sync_month(
     month: str,
     force: bool = False,
