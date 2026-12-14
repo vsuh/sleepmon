@@ -1,6 +1,12 @@
 import unittest
+import os
+import tempfile
+import shutil
+import datetime
+from unittest.mock import patch
 
 import yaml
+import app.storage as storage
 
 from app.storage import _merge_obsidian_owned_fields
 
@@ -70,6 +76,39 @@ class MergeObsidianOwnedFieldsTests(unittest.TestCase):
         metadata = self.metadata(merged)
 
         self.assertEqual(metadata["weight"], 85)
+
+    def test_sync_month_updates_primary_sqlite_with_obsidian_weight(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        old_service = storage.STORAGE_SERVICE
+        old_path = storage.SQLITE_PATH
+        self.addCleanup(setattr, storage, "STORAGE_SERVICE", old_service)
+        self.addCleanup(setattr, storage, "SQLITE_PATH", old_path)
+        storage.STORAGE_SERVICE = "sqlite"
+        storage.SQLITE_PATH = os.path.join(tmp, "test.db")
+
+        sqlite_note = "---\nproject: sleepmon\nsleep_hours: 8\nweight: 0\n---\n\n## Заметки\n\n"
+        obsidian_note = "---\nproject: sleepmon\nsleep_hours: 7\nweight: 85\n---\n\n## Заметки\n\n"
+        storage.sqlite_save("2026-12-14", sqlite_note)
+        store = {}
+
+        def put(path, content):
+            store[path] = content
+            return True
+
+        with patch(
+            "app.storage.obsidian.get_note_content",
+            return_value=obsidian_note,
+        ), patch(
+            "app.storage.obsidian.put_note",
+            side_effect=put,
+        ):
+            storage.sync_month("2026-12", through_date=datetime.date(2026, 12, 14))
+
+        primary = storage.sqlite_get("2026-12-14")
+        metadata = yaml.safe_load(primary.split("---", 2)[1])
+        self.assertEqual(metadata["weight"], 85)
+        self.assertEqual(metadata["sleep_hours"], 8)
 
 
 if __name__ == "__main__":

@@ -255,6 +255,16 @@ def sync_month(
             if STORAGE_SERVICE == "sqlite" and secondary_name == "obsidian":
                 target_content = _merge_obsidian_owned_fields(primary, secondary)
 
+                # Obsidian owns manual fields/body when SQLite is primary.
+                # Update both sides so a manual reconciliation also repairs the
+                # SQLite copy instead of leaving weight/manual fields missing
+                # until the next /save.
+                if primary != target_content:
+                    if not _save_note(date_str, target_content, primary_save):
+                        raise RuntimeError(
+                            f"Failed to update {STORAGE_SERVICE} for {date_str}"
+                        )
+
             if secondary != target_content:
                 if not _save_note(date_str, target_content, secondary_save):
                     raise RuntimeError(
