@@ -170,6 +170,26 @@ object WorkManagerDiagnostics {
         }
     }
 
+    /** Compact "dd.MM HH:mm:ss" without the year, for the task diagnostics block. */
+    fun formatTimeShort(timestampMillis: Long?): String {
+        if (timestampMillis == null) return "—"
+        return runCatching {
+            DateTimeFormatter.ofPattern("dd.MM HH:mm:ss", Locale.ROOT)
+                .format(Instant.ofEpochMilli(timestampMillis).atZone(ZoneId.systemDefault()))
+        }.getOrDefault("—")
+    }
+
+    /** Compact delay in min/h/d, e.g. "59 min" or "1h 5m". */
+    fun formatDelayShort(timestampMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        val minutes = (timestampMillis - nowMillis) / 60000L
+        if (minutes <= 0L) return "0 min"
+        return when {
+            minutes < 60L -> "${minutes} min"
+            minutes < 1440L -> "${minutes / 60L}h ${minutes % 60L}m"
+            else -> "${minutes / 1440L}d ${((minutes % 1440L) / 60L)}h"
+        }
+    }
+
     fun outcomeLabel(outcome: Outcome?): String = when (outcome) {
         null -> "нет данных"
         Outcome.STARTED -> "запущен, завершение не зафиксировано"
@@ -179,6 +199,15 @@ object WorkManagerDiagnostics {
         Outcome.EXCEPTION -> "завершён исключением"
         Outcome.STOPPED -> "остановлен WorkManager"
     }
+
+    /** Show the last-run result unless it finished successfully. */
+    fun shouldShowLastRunResult(lastRun: LastRun?): Boolean =
+        lastRun != null && lastRun.startedAt != null && lastRun.outcome != Outcome.SUCCESS
+
+    /** Show the stop reason only when WorkManager actually stopped the task. */
+    fun shouldShowLastRunStopReason(lastRun: LastRun?): Boolean =
+        lastRun != null && lastRun.startedAt != null && lastRun.stopReason != null &&
+            lastRun.stopReason != WorkInfo.STOP_REASON_NOT_STOPPED
 
     fun stopReasonLabel(reason: Int?): String {
         if (reason == null) return "нет данных"

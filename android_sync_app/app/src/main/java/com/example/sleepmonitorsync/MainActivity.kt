@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.work.WorkInfo
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -51,7 +52,7 @@ class MainActivity : ComponentActivity() {
          * 2026-09-15 - see 10-projects/sleep-monitor/task.md "process rule" entry).
          * Format: "vN (ДД.ММ.ГГГГ) - краткое описание изменения".
          */
-        val APP_BUILD_TAG = AppVersion.buildTag("direct SPP; UI cleanup; Server URL link")
+        val APP_BUILD_TAG = AppVersion.buildTag("Фоновая задача: компактный статус")
         val LOG_TAG = AppVersion.logTag("SleepMonitor")
     }
 
@@ -300,40 +301,37 @@ private fun WorkManagerDiagnosticsSection(snapshot: WorkManagerDiagnostics.Snaps
             fontWeight = FontWeight.Bold,
         )
         Spacer(modifier = Modifier.height(6.dp))
-        Text("Состояние задачи: " + WorkManagerDiagnostics.stateLabel(info?.state))
+        Text("task: " + (info?.state?.name ?: "-"))
         Text(
-            "Следующий запуск: " +
-                if (info?.state == androidx.work.WorkInfo.State.ENQUEUED) {
-                    WorkManagerDiagnostics.formatTime(info.nextScheduleTimeMillis) +
-                        " (" + WorkManagerDiagnostics.formatDelay(info.nextScheduleTimeMillis) + ")"
+            "next run: " +
+                if (info?.state == WorkInfo.State.ENQUEUED) {
+                    WorkManagerDiagnostics.formatTimeShort(info.nextScheduleTimeMillis) +
+                        " (" + WorkManagerDiagnostics.formatDelayShort(info.nextScheduleTimeMillis) + ")"
                 } else {
                     "-"
                 }
         )
-        Text("Попытка: " + (info?.runAttemptCount ?: "-"))
+        Text("try: " + (info?.runAttemptCount ?: "-"))
         Text(
-            "Остановка: " +
-                if (info == null) "-" else WorkManagerDiagnostics.stopReasonLabel(
-                    if (android.os.Build.VERSION.SDK_INT >= 31) info.stopReason else null
-                )
+            "stopped: " +
+                if (info == null) {
+                    "-"
+                } else if (Build.VERSION.SDK_INT >= 31 &&
+                    info.stopReason != WorkInfo.STOP_REASON_NOT_STOPPED
+                ) {
+                    "yes"
+                } else {
+                    "no"
+                }
         )
-
-        Spacer(modifier = Modifier.height(6.dp))
-        Text("Последний фактический запуск Worker:")
-        if (lastRun?.startedAt == null) {
-            Text("  ещё ни разу не запускался")
-        } else {
-            Text("  начало: " + WorkManagerDiagnostics.formatTime(lastRun.startedAt))
-            Text("  результат: " + WorkManagerDiagnostics.outcomeLabel(lastRun.outcome))
-            lastRun.finishedAt?.let {
-                Text("  завершение: " + WorkManagerDiagnostics.formatTime(it))
-            }
-            lastRun.stopReason?.let {
-                Text("  stop reason: " + WorkManagerDiagnostics.stopReasonLabel(it))
-            }
-            lastRun.detail?.takeIf { it.isNotBlank() }?.let {
-                Text("  детали: " + it)
-            }
+        Text("last run:")
+        Text("  start: " + WorkManagerDiagnostics.formatTimeShort(lastRun?.startedAt))
+        Text("  end: " + WorkManagerDiagnostics.formatTimeShort(lastRun?.finishedAt))
+        if (WorkManagerDiagnostics.shouldShowLastRunResult(lastRun)) {
+            Text("  результат: " + WorkManagerDiagnostics.outcomeLabel(lastRun?.outcome))
+        }
+        if (WorkManagerDiagnostics.shouldShowLastRunStopReason(lastRun)) {
+            Text("  stop reason: " + WorkManagerDiagnostics.stopReasonLabel(lastRun?.stopReason))
         }
     }
 }
