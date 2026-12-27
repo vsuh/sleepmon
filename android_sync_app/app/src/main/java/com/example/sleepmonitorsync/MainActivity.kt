@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
                                                         CoroutineScope(Dispatchers.Main).launch {
                                                             status = "Синхронизация с Xiaomi Band..."
                                                             try {
-                                                                SyncHelper.performBandSync(this@MainActivity, serverUrl, serverUrlBackup, appPin) { newStatus ->
+                                                                SyncHelper.performBandSync(this@MainActivity, serverUrl, serverUrlBackup, appPin, refreshAlco = true) { newStatus ->
                                                                     status = newStatus
                                                                 }
                                                             } finally {

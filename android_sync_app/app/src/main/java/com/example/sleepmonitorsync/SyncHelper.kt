@@ -34,6 +34,7 @@ object SyncHelper {
         primaryUrl: String,
         backupUrl: String,
         pin: String,
+        refreshAlco: Boolean = false,
         onStatus: (String) -> Unit
     ): Boolean {
         return XiaomiBandClassicConnection.withExclusiveSppOperation {
@@ -108,13 +109,31 @@ object SyncHelper {
             }
 
             val pending = SyncQueue.load(context)
+            var resolvedUrl: String? = null
+            var resolvedCookie: String? = null
+            if (refreshAlco || pending.days.isNotEmpty()) {
+                val resolved = resolveActiveServer(primaryUrl, backupUrl, pin, onStatus)
+                resolvedUrl = resolved.first
+                resolvedCookie = resolved.second
+                if (refreshAlco) {
+                    val alcoByDate = try {
+                        fetchServerAlco(resolved.first, resolved.second)
+                    } catch (e: Exception) {
+                        VersionedLog.e(TAG, "Cannot refresh alco flags: ${e.message}", e)
+                        emptyMap()
+                    }
+                    if (alcoByDate.isNotEmpty()) SyncHistory.updateAlco(context, alcoByDate)
+                }
+            }
+
             if (pending.days.isEmpty()) {
                 onStatus("ℹ️ Нет данных для отправки на сервер")
                 return@withExclusiveSppOperation true
             }
 
             BandConnectionDiagnostics.record(context, "server_upload_started", "days=" + pending.days.size)
-            val (activeUrl, cookie) = resolveActiveServer(primaryUrl, backupUrl, pin, onStatus)
+            val activeUrl = resolvedUrl ?: throw Exception("Server URL not resolved")
+            val cookie = resolvedCookie ?: throw Exception("Server cookie not resolved")
             val successfulDays = mutableListOf<SyncHistory.Day>()
             for (day in pending.days.sortedBy { it.date }) {
                 val saved = postToServer(activeUrl, cookie, day.date, day.sleepHours, day.pulseAvgDay,
@@ -387,6 +406,40 @@ object SyncHelper {
         val sleepAwakenings: Int,
         val alco: Boolean,
     )
+
+    private suspend fun fetchServerAlco(baseUrl: String, cookie: String): Map<String, Boolean> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(FALLBACK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .readTimeout(FALLBACK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .callTimeout(FALLBACK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .build()
+            val today = LocalDate.now()
+            val result = mutableMapOf<String, Boolean>()
+            var failed = false
+            for (offset in 0 until 7) {
+                val date = today.minusDays(offset.toLong()).toString()
+                val req = Request.Builder()
+                    .url("$baseUrl/api/note?date=$date")
+                    .addHeader("Cookie", cookie)
+                    .get()
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (resp.code == 404) return@use
+                    if (!resp.isSuccessful) {
+                        failed = true
+                        return@use
+                    }
+                    val body = resp.body?.string().orEmpty()
+                    if (body.isNotEmpty()) {
+                        val json = JSONObject(body)
+                        result[date] = json.optBoolean("alco", false)
+                    }
+                }
+                if (failed) break
+            }
+            if (failed) emptyMap() else result
+        }
 
     private suspend fun postToServer(
         baseUrl: String,

@@ -215,6 +215,17 @@ object SyncHistory {
         }
     }
 
+    suspend fun updateAlco(context: Context, alcoByDate: Map<String, Boolean>) = withContext(Dispatchers.IO) {
+        if (alcoByDate.isEmpty()) return@withContext
+        synchronized(this@SyncHistory) {
+            val old = readLocked(context)
+            val days = old.days.map { d ->
+                d.copy(alco = alcoByDate[d.date] ?: d.alco)
+            }
+            writeLocked(context, Snapshot(old.lastSuccessfulSyncAt, days))
+        }
+    }
+
     private fun readLocked(context: Context): Snapshot {
         val file = File(context.filesDir, FILE_NAME)
         if (!file.exists()) return Snapshot(null, emptyList())

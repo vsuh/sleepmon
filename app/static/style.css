@@ -614,11 +614,11 @@ h2 {
     }
 }
 
-/* History: weekend rows (сб, вс) get a cool blue-gray tint. Alcohol rows
+/* History: weekend rows (сб, вс) get a warm amber tint. Alcohol rows
    are marked only by brown date text; no row background. */
 @media (min-width: 701px) {
     .history-table tbody tr.is-weekend td {
-        background-color: rgba(61, 87, 132, 0.18);
+        background-color: rgba(251, 146, 60, 0.22);
     }
 
     /* Date cell now also holds the weekday ("пн 16.11"): widen it, take the width from neighbours (sum stays 100%) */
@@ -638,11 +638,11 @@ h2 {
 
 @media (max-width: 700px) {
     .history-table tbody tr.is-weekend {
-        background: rgba(61, 87, 132, 0.18);
+        background: rgba(251, 146, 60, 0.22);
     }
 
     .history-table tbody tr.is-weekend td.history-date {
-        background: rgba(61, 87, 132, 0.18);
+        background: rgba(251, 146, 60, 0.26);
     }
 }
 
