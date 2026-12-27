@@ -10,6 +10,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
 import androidx.work.WorkInfo
 import java.time.Instant
 import java.time.LocalDate
@@ -508,6 +510,7 @@ private data class DisplayDay(
     val pulseAvgSleep: Int,
     val stepsTotal: Int,
     val sleepAwakenings: Int,
+    val alco: Boolean = false,
 )
 
 /**
@@ -523,7 +526,7 @@ private fun overlayPending(old: DisplayDay?, queued: SyncQueue.PendingDay): Disp
     if (old == null) {
         return DisplayDay(
             queued.sleepHours, queued.pulseAvgDay, queued.pulseAvgSleep,
-            queued.stepsTotal, queued.sleepAwakenings
+            queued.stepsTotal, queued.sleepAwakenings, alco = false
         )
     }
     val queuedNightLonger = queued.sleepHours > old.sleepHours
@@ -542,13 +545,14 @@ private fun overlayPending(old: DisplayDay?, queued: SyncQueue.PendingDay): Disp
             sameNight && old.sleepAwakenings == 0 -> queued.sleepAwakenings
             else -> old.sleepAwakenings
         },
+        alco = old.alco,
     )
 }
 
 @Composable
 private fun SyncHistoryTable(history: SyncHistory.Snapshot, pending: SyncQueue.Pending?) {
     val byDate = history.days.associate {
-        it.date to DisplayDay(it.sleepHours, it.pulseAvgDay, it.pulseAvgSleep, it.stepsTotal, it.sleepAwakenings)
+        it.date to DisplayDay(it.sleepHours, it.pulseAvgDay, it.pulseAvgSleep, it.stepsTotal, it.sleepAwakenings, it.alco)
     }.toMutableMap()
     pending?.days?.forEach { day ->
         byDate[day.date] = overlayPending(byDate[day.date], day)
@@ -575,7 +579,11 @@ private fun SyncHistoryTable(history: SyncHistory.Snapshot, pending: SyncQueue.P
         (0L..6L).forEach { offset ->
             val date = today.minusDays(offset)
             val day = byDate[date.toString()]
-            Row(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(if (day?.alco == true) Color(0xFF6B1420) else Color.Transparent),
+            ) {
                 TableCell(formatShortDate(date), 1.1f)
                 TableCell(formatSleep(day?.sleepHours ?: 0.0), 1.0f, alignEnd = true)
                 TableCell(day?.pulseAvgDay?.takeIf { it > 0 }?.toString() ?: "-", 0.9f, alignEnd = true)

@@ -174,6 +174,7 @@ object SyncHistory {
         val pulseAvgSleep: Int,
         val stepsTotal: Int,
         val sleepAwakenings: Int,
+        val alco: Boolean = false,
     )
 
     data class Snapshot(
@@ -192,7 +193,7 @@ object SyncHistory {
 
     suspend fun record(
         context: Context,
-        successfulDays: List<SyncQueue.PendingDay>,
+        successfulDays: List<SyncHistory.Day>,
         timestampMillis: Long = System.currentTimeMillis(),
     ) = withContext(Dispatchers.IO) {
         synchronized(this@SyncHistory) {
@@ -206,6 +207,7 @@ object SyncHistory {
                     pulseAvgSleep = day.pulseAvgSleep,
                     stepsTotal = day.stepsTotal,
                     sleepAwakenings = day.sleepAwakenings,
+                    alco = day.alco,
                 )
             }
             val sorted = byDate.values.sortedByDescending { it.date }.take(MAX_HISTORY_DAYS)
@@ -231,6 +233,7 @@ object SyncHistory {
                             pulseAvgSleep = d.optInt("pulse_avg_sleep", 0),
                             stepsTotal = d.optInt("steps_total", 0),
                             sleepAwakenings = d.optInt("sleep_awakenings", 0),
+                            alco = d.optBoolean("alco", false),
                         )
                     )
                 }
@@ -256,6 +259,7 @@ object SyncHistory {
                     .put("pulse_avg_sleep", d.pulseAvgSleep)
                     .put("steps_total", d.stepsTotal)
                     .put("sleep_awakenings", d.sleepAwakenings)
+                    .put("alco", d.alco)
             )
         }
         root.put("days", daysJson)

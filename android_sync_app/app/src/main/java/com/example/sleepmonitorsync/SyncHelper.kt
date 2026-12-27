@@ -115,17 +115,18 @@ object SyncHelper {
 
             BandConnectionDiagnostics.record(context, "server_upload_started", "days=" + pending.days.size)
             val (activeUrl, cookie) = resolveActiveServer(primaryUrl, backupUrl, pin, onStatus)
-            val successfulDays = mutableListOf<SyncQueue.PendingDay>()
+            val successfulDays = mutableListOf<SyncHistory.Day>()
             for (day in pending.days.sortedBy { it.date }) {
                 val saved = postToServer(activeUrl, cookie, day.date, day.sleepHours, day.pulseAvgDay,
                     day.pulseAvgSleep, day.stepsTotal, day.sleepAwakenings)
-                successfulDays += SyncQueue.PendingDay(
+                successfulDays += SyncHistory.Day(
                     date = saved.date,
                     sleepHours = saved.sleepHours,
                     pulseAvgDay = saved.pulseAvgDay,
                     pulseAvgSleep = saved.pulseAvgSleep,
                     stepsTotal = saved.stepsTotal,
                     sleepAwakenings = saved.sleepAwakenings,
+                    alco = saved.alco,
                 )
                 onStatus("✅ ${day.date}: шаги ${saved.stepsTotal}, пульс ${saved.pulseAvgDay}")
             }
@@ -384,6 +385,7 @@ object SyncHelper {
         val pulseAvgSleep: Int,
         val stepsTotal: Int,
         val sleepAwakenings: Int,
+        val alco: Boolean,
     )
 
     private suspend fun postToServer(
@@ -433,6 +435,7 @@ object SyncHelper {
                         pulseAvgSleep = json.getInt("pulse_avg_sleep"),
                         stepsTotal = json.getInt("steps_total"),
                         sleepAwakenings = json.getInt("sleep_awakenings"),
+                        alco = json.optBoolean("alco", false),
                     )
                 } else {
                     throw Exception("Server returned HTTP ${syncResp.code}")

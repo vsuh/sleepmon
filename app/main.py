@@ -760,6 +760,7 @@ async def sync_endpoint(request: Request,
             "pulse_avg_sleep": saved["pulse_avg_sleep"],
             "steps_total": saved["steps_total"],
             "sleep_awakenings": saved["sleep_awakenings"],
+            "alco": saved["alco"],
             "weight": saved["weight"],
         })
     else:
