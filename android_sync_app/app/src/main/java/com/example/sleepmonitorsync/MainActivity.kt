@@ -262,7 +262,11 @@ class MainActivity : ComponentActivity() {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    WorkManagerDiagnosticsSection(workDiagnostics)
+                    WorkManagerDiagnosticsSection(
+                        snapshot = workDiagnostics,
+                        history = history,
+                        queue = queue,
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(32.dp))
@@ -275,9 +279,21 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun WorkManagerDiagnosticsSection(snapshot: WorkManagerDiagnostics.Snapshot?) {
+private fun WorkManagerDiagnosticsSection(
+    snapshot: WorkManagerDiagnostics.Snapshot?,
+    history: SyncHistory.Snapshot,
+    queue: SyncQueue.Pending?,
+) {
     val info = snapshot?.workInfo
     val lastRun = snapshot?.lastRun
+    val today = LocalDate.now()
+    val todayByDate = history.days.associate {
+        it.date to DisplayDay(it.sleepHours, it.pulseAvgDay, it.pulseAvgSleep, it.stepsTotal, it.sleepAwakenings, it.alco)
+    }.toMutableMap()
+    queue?.days?.forEach { day ->
+        todayByDate[day.date] = overlayPending(todayByDate[day.date], day)
+    }
+    val todayDay = todayByDate[today.toString()]
 
     Column(modifier = Modifier.fillMaxWidth()) {
         snapshot?.band?.let { band ->
@@ -334,6 +350,32 @@ private fun WorkManagerDiagnosticsSection(snapshot: WorkManagerDiagnostics.Snaps
         }
         if (WorkManagerDiagnostics.shouldShowLastRunStopReason(lastRun)) {
             Text("  stop reason: " + WorkManagerDiagnostics.stopReasonLabel(lastRun?.stopReason))
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            "Сон сегодня",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        if (todayDay == null || todayDay.sleepHours <= 0.0) {
+            Text("нет данных")
+        } else {
+            Text("сон: " + formatSleep(todayDay.sleepHours))
+            val pulseDay = todayDay.pulseAvgDay.takeIf { it > 0 }
+            val pulseSleep = todayDay.pulseAvgSleep.takeIf { it > 0 }
+            if (pulseDay != null || pulseSleep != null) {
+                Text("пульс: ${pulseDay ?: "-"} / ${pulseSleep ?: "-"}")
+            }
+            if (todayDay.stepsTotal > 0) {
+                Text("шаги: " + formatSteps(todayDay.stepsTotal))
+            }
+            if (todayDay.sleepAwakenings > 0) {
+                Text("вставал: ${todayDay.sleepAwakenings}")
+            }
+            if (todayDay.alco) {
+                Text("алкоголь: да")
+            }
         }
     }
 }
@@ -561,14 +603,14 @@ private fun SyncHistoryTable(history: SyncHistory.Snapshot, pending: SyncQueue.P
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            "Последние 7 дней",
+            "Последние 10 дней",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
         Spacer(modifier = Modifier.height(8.dp))
 
         Row(modifier = Modifier.fillMaxWidth()) {
-            TableCell("Дата", 1.1f, true)
+            TableCell("Дата", 1.2f, true)
             TableCell("Сон", 1.0f, true, alignEnd = true)
             TableCell("Пульс", 0.9f, true, alignEnd = true)
             TableCell("Во сне", 0.9f, true, alignEnd = true)
@@ -576,20 +618,22 @@ private fun SyncHistoryTable(history: SyncHistory.Snapshot, pending: SyncQueue.P
             TableCell("Проб.", 0.8f, true, alignEnd = true)
         }
 
-        (0L..6L).forEach { offset ->
+        (0L..9L).forEach { offset ->
             val date = today.minusDays(offset)
             val day = byDate[date.toString()]
+            val isAlco = day?.alco == true
+            val isWeekend = date.dayOfWeek.value >= 6
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (day?.alco == true) Color(0xFF6B1420) else Color.Transparent),
+                    .background(if (isWeekend) Color(0xFF4A3218) else Color.Transparent),
             ) {
-                TableCell(formatShortDate(date), 1.1f)
-                TableCell(formatSleep(day?.sleepHours ?: 0.0), 1.0f, alignEnd = true)
-                TableCell(day?.pulseAvgDay?.takeIf { it > 0 }?.toString() ?: "-", 0.9f, alignEnd = true)
-                TableCell(day?.pulseAvgSleep?.takeIf { it > 0 }?.toString() ?: "-", 0.9f, alignEnd = true)
-                TableCell(day?.stepsTotal?.takeIf { it > 0 }?.let(::formatSteps) ?: "-", 1.2f, alignEnd = true)
-                TableCell(day?.sleepAwakenings?.takeIf { it > 0 }?.toString() ?: "-", 0.8f, alignEnd = true)
+                TableCell(formatShortDateWeekday(date), 1.2f, alco = isAlco)
+                TableCell(formatSleep(day?.sleepHours ?: 0.0), 1.0f, alignEnd = true, alco = isAlco)
+                TableCell(day?.pulseAvgDay?.takeIf { it > 0 }?.toString() ?: "-", 0.9f, alignEnd = true, alco = isAlco)
+                TableCell(day?.pulseAvgSleep?.takeIf { it > 0 }?.toString() ?: "-", 0.9f, alignEnd = true, alco = isAlco)
+                TableCell(day?.stepsTotal?.takeIf { it > 0 }?.let(::formatSteps) ?: "-", 1.2f, alignEnd = true, alco = isAlco)
+                TableCell(day?.sleepAwakenings?.takeIf { it > 0 }?.toString() ?: "-", 0.8f, alignEnd = true, alco = isAlco)
             }
         }
     }
@@ -601,6 +645,7 @@ private fun RowScope.TableCell(
     weight: Float,
     header: Boolean = false,
     alignEnd: Boolean = false,
+    alco: Boolean = false,
 ) {
     Text(
         text = text,
@@ -610,6 +655,12 @@ private fun RowScope.TableCell(
         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
         style = if (header) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
         fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
+        color = if (alco) Color(0xFFFF6B6B) else Color.Unspecified,
         maxLines = 1,
     )
+}
+
+private fun formatShortDateWeekday(date: LocalDate): String {
+    val weekday = arrayOf("пн", "вт", "ср", "чт", "пт", "сб", "вс")[date.dayOfWeek.value - 1]
+    return "$weekday ${date.dayOfMonth}.${date.monthValue}"
 }

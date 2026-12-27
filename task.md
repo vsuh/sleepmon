@@ -707,3 +707,10 @@ Commit версии: b335c8c.
 - v111 закоммичен в `f73f73d`. Изменения v112 в рабочем дереве, коммит не делал.
 - Проверка: баланс скобок/кавычек в Kotlin-файлах OK; `py -3.11 -m unittest discover -s tests` — 53 теста, 6 падений `/sync` из-за Obsidian DNS (не связано); `compileDebugKotlin` в контейнере не проходит (ошибка gradlew.bat/кодировки), поэтому сборка/установка v112 — за владельцем.
 - 27.12 (сборка): release build упал на `SyncQueue.kt:218` — `updateAlco` вызывала `withContext` без `suspend`; добавлен `suspend fun updateAlco`, вызов из suspend-`performBandSync` корректен. Нужна пересборка release APK; версия остаётся v112 (успешной сборки ещё не было).
+
+## 2026-12-27 — v113: alco text, weekend rows, 10 days, today's sleep
+
+- v113: alco rows — burgundy text (0xFFFF6B6B) without background; weekend rows — amber background (0xFF4A3218) and date with weekday (сб 26.12); table 10 days (0..9), /api/note 10 days.
+- WorkManager tab: new "Сон сегодня" block (sleep, pulse day/sleep, steps, awakenings, alco) from SyncHistory + pending queue, passed to WorkManagerDiagnosticsSection.
+- Web history.html: inline weekend background 0.22/0.26 in addition to CSS amber.
+- AppVersion v113. Build/verify by owner; docs.

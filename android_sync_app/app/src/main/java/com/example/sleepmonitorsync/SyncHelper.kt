@@ -417,7 +417,7 @@ object SyncHelper {
             val today = LocalDate.now()
             val result = mutableMapOf<String, Boolean>()
             var failed = false
-            for (offset in 0 until 7) {
+            for (offset in 0 until 10) {
                 val date = today.minusDays(offset.toLong()).toString()
                 val req = Request.Builder()
                     .url("$baseUrl/api/note?date=$date")
