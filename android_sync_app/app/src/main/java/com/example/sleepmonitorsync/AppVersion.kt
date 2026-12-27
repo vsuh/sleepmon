@@ -7,7 +7,7 @@ object AppVersion {
      * and bump the number HERE only. Never lower it: Android refuses to install an APK with
      * a smaller versionCode over an already installed one.
      */
-    const val NUMBER = 113
+    const val NUMBER = 114
     const val DATE = "27.12.2026"
 
     val label: String

@@ -1,6 +1,7 @@
 package com.example.sleepmonitorsync
 
 import com.example.sleepmonitorsync.VersionedLog
+import com.example.sleepmonitorsync.band.activity.SleepAwakenings
 
 import android.Manifest
 import android.content.Intent
@@ -294,6 +295,9 @@ private fun WorkManagerDiagnosticsSection(
         todayByDate[day.date] = overlayPending(todayByDate[day.date], day)
     }
     val todayDay = todayByDate[today.toString()]
+    val todayDetailsByDate = history.days.associate { it.date to it.awakeningDetails }.toMutableMap()
+    queue?.days?.forEach { d -> todayDetailsByDate[d.date] = d.awakeningDetails }
+    val todayDetails = todayDetailsByDate[today.toString()].orEmpty()
 
     Column(modifier = Modifier.fillMaxWidth()) {
         snapshot?.band?.let { band ->
@@ -358,7 +362,7 @@ private fun WorkManagerDiagnosticsSection(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
         )
-        if (todayDay == null || todayDay.sleepHours <= 0.0) {
+        if (todayDay == null) {
             Text("нет данных")
         } else {
             Text("сон: " + formatSleep(todayDay.sleepHours))
@@ -370,8 +374,23 @@ private fun WorkManagerDiagnosticsSection(
             if (todayDay.stepsTotal > 0) {
                 Text("шаги: " + formatSteps(todayDay.stepsTotal))
             }
-            if (todayDay.sleepAwakenings > 0) {
-                Text("вставал: ${todayDay.sleepAwakenings}")
+            Text("вставал: ${todayDay.sleepAwakenings} из ${todayDetails.size} сегментов")
+            if (todayDetails.isEmpty()) {
+                Text("сегменты не сохранены (появятся после синхронизации)")
+            } else {
+                Text("правило: сегмент ≥15 мин или ≥10 шагов")
+                todayDetails.forEach { d ->
+                    val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                        .apply { timeZone = java.util.TimeZone.getDefault() }
+                        .format(java.util.Date(d.startSeconds * 1000L))
+                    val verdict = when (d.reason) {
+                        SleepAwakenings.Reason.LONG_SEGMENT -> "вставал (долго)"
+                        SleepAwakenings.Reason.STEPS -> "вставал (шаги)"
+                        else -> "перевернулся"
+                    }
+                    val pulse = if (d.heartRateAvg != null) "${d.heartRateAvg}/${d.heartRateMax ?: "-"}" else "—"
+                    Text("$time · ${d.durationMinutes} мин · шаги ${d.steps} · пульс $pulse → $verdict")
+                }
             }
             if (todayDay.alco) {
                 Text("алкоголь: да")
@@ -626,7 +645,7 @@ private fun SyncHistoryTable(history: SyncHistory.Snapshot, pending: SyncQueue.P
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isWeekend) Color(0xFF4A3218) else Color.Transparent),
+                    .background(if (isWeekend) Color(0x804A3218) else Color.Transparent),
             ) {
                 TableCell(formatShortDateWeekday(date), 1.2f, alco = isAlco)
                 TableCell(formatSleep(day?.sleepHours ?: 0.0), 1.0f, alignEnd = true, alco = isAlco)
@@ -653,9 +672,9 @@ private fun RowScope.TableCell(
             .weight(weight)
             .padding(vertical = 5.dp, horizontal = 2.dp),
         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
-        style = if (header) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
-        fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
-        color = if (alco) Color(0xFFFF6B6B) else Color.Unspecified,
+        style = (if (header) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall)
+            .copy(color = if (alco) Color(0xFFFF1744) else Color.Unspecified),
+        fontWeight = if (header) FontWeight.Bold else if (alco) FontWeight.Bold else FontWeight.Normal,
         maxLines = 1,
     )
 }

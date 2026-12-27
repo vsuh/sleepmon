@@ -714,3 +714,9 @@ Commit версии: b335c8c.
 - WorkManager tab: new "Сон сегодня" block (sleep, pulse day/sleep, steps, awakenings, alco) from SyncHistory + pending queue, passed to WorkManagerDiagnosticsSection.
 - Web history.html: inline weekend background 0.22/0.26 in addition to CSS amber.
 - AppVersion v113. Build/verify by owner; docs.
+
+## 2026-12-27 — v114: alco text, weekend brightness, sleep segment details
+
+- v114: alco rows — text color 0xFFFF1744 via TextStyle.copy + bold (the old Text color parameter was not overriding the style); weekend rows APK alpha 0x80 (50% brightness), web CSS/template 0.11/0.13; table still 10 days.
+- SleepAwakenings.Detail persisted per day in queue/history JSON (start, duration, steps, HR, reason, counted); SyncHelper aggregates details; WorkManager "Сон сегодня" shows count + each segment + rule; old data without details shows "не сохранены".
+- AppVersion v114. Build/verify by owner; docs updated.

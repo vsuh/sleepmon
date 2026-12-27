@@ -101,6 +101,7 @@ object SyncHelper {
                             pulseAvgSleep = day.pulseAvgSleep,
                             stepsTotal = day.stepsTotal,
                             sleepAwakenings = day.sleepAwakenings,
+                            awakeningDetails = day.awakeningDetails,
                         )
                     },
                     connection.pendingAckFileIds(),
@@ -146,6 +147,7 @@ object SyncHelper {
                     stepsTotal = saved.stepsTotal,
                     sleepAwakenings = saved.sleepAwakenings,
                     alco = saved.alco,
+                    awakeningDetails = day.awakeningDetails,
                 )
                 onStatus("✅ ${day.date}: шаги ${saved.stepsTotal}, пульс ${saved.pulseAvgDay}")
             }
@@ -189,6 +191,7 @@ object SyncHelper {
         val pulseAvgSleep: Int = 0,
         val sleepHours: Double = 0.0,
         val sleepAwakenings: Int = 0,
+        val awakeningDetails: List<SleepAwakenings.Detail> = emptyList(),
     )
 
     private fun aggregateBandSamples(
@@ -323,6 +326,7 @@ object SyncHelper {
                 // recorded); falls back to the band's wake count when the stage list is unusable.
                 // The per-segment details also go to the sync log window via onStatus.
                 sleepAwakenings = sleep?.let { SleepAwakenings.resolve(it, unique, onStatus) } ?: 0,
+                awakeningDetails = sleep?.let { SleepAwakenings.evaluate(it, unique).decisions.map { d -> d.toDetail() } } ?: emptyList(),
             )
         }
     }

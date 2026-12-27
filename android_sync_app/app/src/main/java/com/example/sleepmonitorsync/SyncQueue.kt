@@ -1,6 +1,7 @@
 package com.example.sleepmonitorsync
 
 import android.content.Context
+import com.example.sleepmonitorsync.band.activity.SleepAwakenings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -23,6 +24,7 @@ object SyncQueue {
         val pulseAvgSleep: Int,
         val stepsTotal: Int,
         val sleepAwakenings: Int,
+        val awakeningDetails: List<SleepAwakenings.Detail> = emptyList(),
     )
 
     data class Pending(
@@ -68,6 +70,7 @@ object SyncQueue {
                         },
                         stepsTotal = incoming.stepsTotal,
                         sleepAwakenings = if (incomingLonger) incoming.sleepAwakenings else existing.sleepAwakenings,
+                        awakeningDetails = if (incomingLonger) incoming.awakeningDetails else if (existing.awakeningDetails.isEmpty()) incoming.awakeningDetails else existing.awakeningDetails,
                     )
                 }
             } + newByDate.values
@@ -103,6 +106,7 @@ object SyncQueue {
                             pulseAvgSleep = d.optInt("pulse_avg_sleep", 0),
                             stepsTotal = d.optInt("steps_total", 0),
                             sleepAwakenings = d.optInt("sleep_awakenings", 0),
+                            awakeningDetails = SleepAwakenings.parseDetails(d.optJSONArray("awakening_details")),
                         )
                     )
                 }
@@ -135,7 +139,8 @@ object SyncQueue {
                     .put("pulse_avg_sleep", d.pulseAvgSleep)
                     .put("steps_total", d.stepsTotal)
                     .put("sleep_awakenings", d.sleepAwakenings)
-            )
+                    .put("awakening_details", SleepAwakenings.detailsToJson(d.awakeningDetails))
+                )
         }
         val idsJson = JSONArray()
         pending.fileIds.forEach { idsJson.put(it.toHex()) }
@@ -175,6 +180,7 @@ object SyncHistory {
         val stepsTotal: Int,
         val sleepAwakenings: Int,
         val alco: Boolean = false,
+        val awakeningDetails: List<SleepAwakenings.Detail> = emptyList(),
     )
 
     data class Snapshot(
@@ -208,6 +214,7 @@ object SyncHistory {
                     stepsTotal = day.stepsTotal,
                     sleepAwakenings = day.sleepAwakenings,
                     alco = day.alco,
+                    awakeningDetails = day.awakeningDetails,
                 )
             }
             val sorted = byDate.values.sortedByDescending { it.date }.take(MAX_HISTORY_DAYS)
@@ -245,6 +252,7 @@ object SyncHistory {
                             stepsTotal = d.optInt("steps_total", 0),
                             sleepAwakenings = d.optInt("sleep_awakenings", 0),
                             alco = d.optBoolean("alco", false),
+                            awakeningDetails = SleepAwakenings.parseDetails(d.optJSONArray("awakening_details")),
                         )
                     )
                 }
@@ -271,6 +279,7 @@ object SyncHistory {
                     .put("steps_total", d.stepsTotal)
                     .put("sleep_awakenings", d.sleepAwakenings)
                     .put("alco", d.alco)
+                    .put("awakening_details", SleepAwakenings.detailsToJson(d.awakeningDetails))
             )
         }
         root.put("days", daysJson)

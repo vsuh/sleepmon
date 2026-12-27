@@ -2,6 +2,8 @@ package com.example.sleepmonitorsync.band.activity
 
 import com.example.sleepmonitorsync.AppVersion
 import com.example.sleepmonitorsync.VersionedLog
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,7 +56,62 @@ object SleepAwakenings {
         val reason: Reason,
     ) {
         val counted: Boolean get() = reason != Reason.TURNED_OVER
-    }
+        }
+
+        /** Persisted per-segment data used to compute the awakening count. */
+        data class Detail(
+            val startSeconds: Int,
+            val durationMinutes: Int,
+            val steps: Int,
+            val heartRateAvg: Int?,
+            val heartRateMax: Int?,
+            val reason: Reason,
+            val counted: Boolean,
+        )
+
+        fun Decision.toDetail(): Detail = Detail(
+            startSeconds = awakening.startSeconds,
+            durationMinutes = awakening.durationMinutes,
+            steps = steps,
+            heartRateAvg = heartRateAvg,
+            heartRateMax = heartRateMax,
+            reason = reason,
+            counted = counted,
+        )
+
+        fun detailsToJson(details: List<Detail>): JSONArray = JSONArray().apply {
+            details.forEach { put(it.toJson()) }
+        }
+
+        fun parseDetails(json: JSONArray?): List<Detail> {
+            if (json == null) return emptyList()
+            return buildList {
+                for (i in 0 until json.length()) {
+                    val o = json.getJSONObject(i)
+                    add(
+                        Detail(
+                            startSeconds = o.optInt("start", 0),
+                            durationMinutes = o.optInt("duration", 0),
+                            steps = o.optInt("steps", 0),
+                            heartRateAvg = o.optInt("hr_avg", -1).takeIf { it > 0 },
+                            heartRateMax = o.optInt("hr_max", -1).takeIf { it > 0 },
+                            reason = runCatching { Reason.valueOf(o.optString("reason")) }
+                                .getOrElse(Reason.TURNED_OVER),
+                            counted = o.optBoolean("counted", false),
+                        )
+                    )
+                }
+            }
+        }
+
+        fun Detail.toJson(): JSONObject = JSONObject()
+            .put("start", startSeconds)
+            .put("duration", durationMinutes)
+            .put("steps", steps)
+            .put("hr_avg", heartRateAvg ?: -1)
+            .put("hr_max", heartRateMax ?: -1)
+            .put("reason", reason.name)
+            .put("counted", counted)
 
     enum class Source {
         /** Awakenings were decoded from the stage packets and judged by [Reason]. */
