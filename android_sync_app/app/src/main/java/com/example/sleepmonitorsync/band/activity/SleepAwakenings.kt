@@ -56,6 +56,16 @@ object SleepAwakenings {
         val reason: Reason,
     ) {
         val counted: Boolean get() = reason != Reason.TURNED_OVER
+
+        fun toDetail(): SleepAwakenings.Detail = SleepAwakenings.Detail(
+            startSeconds = awakening.startSeconds,
+            durationMinutes = awakening.durationMinutes,
+            steps = steps,
+            heartRateAvg = heartRateAvg,
+            heartRateMax = heartRateMax,
+            reason = reason,
+            counted = counted,
+        )
         }
 
         /** Persisted per-segment data used to compute the awakening count. */
@@ -67,16 +77,6 @@ object SleepAwakenings {
             val heartRateMax: Int?,
             val reason: Reason,
             val counted: Boolean,
-        )
-
-        fun Decision.toDetail(): Detail = Detail(
-            startSeconds = awakening.startSeconds,
-            durationMinutes = awakening.durationMinutes,
-            steps = steps,
-            heartRateAvg = heartRateAvg,
-            heartRateMax = heartRateMax,
-            reason = reason,
-            counted = counted,
         )
 
         fun detailsToJson(details: List<Detail>): JSONArray = JSONArray().apply {
@@ -96,7 +96,7 @@ object SleepAwakenings {
                             heartRateAvg = o.optInt("hr_avg", -1).takeIf { it > 0 },
                             heartRateMax = o.optInt("hr_max", -1).takeIf { it > 0 },
                             reason = runCatching { Reason.valueOf(o.optString("reason")) }
-                                .getOrElse(Reason.TURNED_OVER),
+                                .getOrElse { Reason.TURNED_OVER },
                             counted = o.optBoolean("counted", false),
                         )
                     )

@@ -720,3 +720,7 @@ Commit версии: b335c8c.
 - v114: alco rows — text color 0xFFFF1744 via TextStyle.copy + bold (the old Text color parameter was not overriding the style); weekend rows APK alpha 0x80 (50% brightness), web CSS/template 0.11/0.13; table still 10 days.
 - SleepAwakenings.Detail persisted per day in queue/history JSON (start, duration, steps, HR, reason, counted); SyncHelper aggregates details; WorkManager "Сон сегодня" shows count + each segment + rule; old data without details shows "не сохранены".
 - AppVersion v114. Build/verify by owner; docs updated.
+
+### 27.12 — v114 build failed / fixed
+- Build errors: `SyncHelper.kt:329` Unresolved reference 'toDetail' (member extension inside the `SleepAwakenings` object, not visible from `SyncHelper`); `SleepAwakenings.kt:99` `getOrElse` expected a lambda, got a value.
+- Fixes: added `Decision.toDetail()` member function returning `SleepAwakenings.Detail`; changed `getOrElse(Reason.TURNED_OVER)` to `getOrElse { Reason.TURNED_OVER }`; removed unused top-level extension. v114 rebuild pending.
