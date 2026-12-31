@@ -170,6 +170,8 @@ def _merge_obsidian_owned_fields(source_content: str, obsidian_content: str | No
     Automated metrics come from the configured primary backend. When the
     primary backend is SQLite, reconciliation must not overwrite the user's
     Obsidian-only fields/body with stale or default values stored in SQLite.
+    When Obsidian has no note at all, the SQLite copy is the only remaining
+    state: its body is preserved and reconciliation bootstraps Obsidian from it.
     """
     def split_note(content: str, label: str) -> tuple[dict, str]:
         if not content.startswith("---"):
@@ -185,13 +187,14 @@ def _merge_obsidian_owned_fields(source_content: str, obsidian_content: str | No
             raise RuntimeError(f"Cannot safely merge {label}: frontmatter is not a mapping")
         return metadata, parts[2]
 
-    source_metadata, _source_body = split_note(source_content, "SQLite note")
+    source_metadata, source_body = split_note(source_content, "SQLite note")
     if obsidian_content is not None:
         obsidian_metadata, obsidian_body = split_note(obsidian_content, "Obsidian note")
     else:
-        # No Obsidian note means there are no Obsidian-owned values to import.
-        # Do not copy a potentially stale manual body out of SQLite.
-        obsidian_metadata, obsidian_body = {}, "\n\n## Заметки\n\n"
+        # No Obsidian note: the SQLite copy is the only remaining state. Keep its
+        # body so reconciliation bootstraps Obsidian from it instead of wiping the
+        # text (owner's decision 30.12.2026).
+        obsidian_metadata, obsidian_body = {}, source_body
 
     restored_missing_fields = []
     for key in ("alco", "well_being", "sleep_quality", "weight"):

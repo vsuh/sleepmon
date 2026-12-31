@@ -157,6 +157,48 @@ class MergeObsidianOwnedFieldsTests(unittest.TestCase):
         )
         self.assertEqual(secondary["sleep_hours"], 8)
 
+    def test_absent_obsidian_note_keeps_sqlite_body(self):
+        sqlite_note = (
+            "---\nproject: sleepmon\nsleep_hours: 8\n---\n\n## Заметки\n\nмоя заметка\n"
+        )
+        merged = _merge_obsidian_owned_fields(sqlite_note, None)
+        self.assertIn("моя заметка", merged)
+        self.assertEqual(self.metadata(merged)["sleep_hours"], 8)
+
+    def test_sync_note_bootstraps_obsidian_from_sqlite_when_absent(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        old_service = storage.STORAGE_SERVICE
+        old_path = storage.SQLITE_PATH
+        self.addCleanup(setattr, storage, "STORAGE_SERVICE", old_service)
+        self.addCleanup(setattr, storage, "SQLITE_PATH", old_path)
+        storage.STORAGE_SERVICE = "sqlite"
+        storage.SQLITE_PATH = os.path.join(tmp, "test.db")
+
+        storage.sqlite_save(
+            "2026-12-14",
+            "---\nproject: sleepmon\nsleep_hours: 8\n---\n\n## Заметки\n\nмоя заметка\n",
+        )
+        store = {}
+
+        def put(path, content):
+            store[path] = content
+            return True
+
+        with patch(
+            "app.storage.obsidian.get_note_content",
+            return_value=None,
+        ), patch(
+            "app.storage.obsidian.put_note",
+            side_effect=put,
+        ):
+            result = storage.sync_note("2026-12-14")
+
+        self.assertTrue(result["updated_secondary"])
+        secondary = store["55-sleepmon/2026/12/2026-12-14.md"]
+        self.assertIn("моя заметка", secondary)
+        self.assertIn("моя заметка", storage.sqlite_get("2026-12-14"))
+
 
 if __name__ == "__main__":
     unittest.main()

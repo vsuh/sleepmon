@@ -10,6 +10,7 @@ import yaml
 from fastapi.testclient import TestClient
 
 import app.storage as storage
+from app import obsidian
 from app.config import APP_PIN
 from app.indexes import ensure_indexes, render_month_index, render_year_index
 from app.main import app, find_previous_weight
@@ -19,13 +20,31 @@ class WritePathTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        self._old_service = storage.STORAGE_SERVICE
+        self._old_sqlite_path = storage.SQLITE_PATH
+        self.addCleanup(setattr, storage, "STORAGE_SERVICE", self._old_service)
+        self.addCleanup(setattr, storage, "SQLITE_PATH", self._old_sqlite_path)
         storage.STORAGE_SERVICE = "sqlite"
         storage.SQLITE_PATH = os.path.join(self.tmp, "test.db")
         self.client = TestClient(app)
         self.cookies = {"session_pin": APP_PIN}
-        obsidian_patcher = patch("app.main.obsidian.get_note_content", return_value=None)
-        obsidian_patcher.start()
-        self.addCleanup(obsidian_patcher.stop)
+        # /sync reconciles the day into the secondary backend (Obsidian), so
+        # both reads and writes must be faked or the suite hits the real REST API.
+        self.obsidian_store = {}
+
+        def fake_get(date_str):
+            return self.obsidian_store.get(obsidian._note_path(date_str))
+
+        def fake_put(path, content):
+            self.obsidian_store[path] = content
+            return True
+
+        for obsidian_patcher in (
+            patch("app.main.obsidian.get_note_content", side_effect=fake_get),
+            patch("app.main.obsidian.put_note", side_effect=fake_put),
+        ):
+            obsidian_patcher.start()
+            self.addCleanup(obsidian_patcher.stop)
 
     def test_form_uses_two_column_numeric_rows(self):
         response = self.client.get("/", cookies=self.cookies)
@@ -194,16 +213,28 @@ class WritePathTests(unittest.TestCase):
 
     def test_existing_block_is_preserved_on_sync(self):
         block = "```dataview\nlist\n```"
-        storage.sqlite_save(
-            "2026-12-14",
-            f"---\nproject: sleepmon\n---\n\n## Заметки\n\n{block}\n\nмоя заметка\n",
-        )
+        content = f"---\nproject: sleepmon\n---\n\n## Заметки\n\n{block}\n\nмоя заметка\n"
+        storage.sqlite_save("2026-12-14", content)
+        # Obsidian owns the note body: reconciliation keeps it only when the
+        # Obsidian side has the note, so seed both backends like a real day.
+        self.obsidian_store[obsidian._note_path("2026-12-14")] = content
         response = self._sync("2026-12-14")
         self.assertEqual(response.status_code, 200)
         content = self.note("2026-12-14")
         self.assertIn(block, content)
         self.assertEqual(content.count("```dataview"), 1)
         self.assertIn("моя заметка", content)
+
+    def test_sync_bootstraps_obsidian_body_when_note_absent(self):
+        storage.sqlite_save(
+            "2026-12-14",
+            "---\nproject: sleepmon\n---\n\n## Заметки\n\nмоя заметка\n",
+        )
+        response = self._sync("2026-12-14")
+        self.assertEqual(response.status_code, 200)
+        path = obsidian._note_path("2026-12-14")
+        self.assertIn("моя заметка", self.obsidian_store[path])
+        self.assertIn("моя заметка", self.note("2026-12-14"))
 
     def test_save_stores_weight(self):
         response = self._save("2026-12-15")

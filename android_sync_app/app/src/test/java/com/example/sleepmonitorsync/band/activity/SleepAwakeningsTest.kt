@@ -14,7 +14,9 @@ import org.junit.Test
  * Real data. Night 25->26.11.2026 (v103 capture): bed 01:16, wake 07:53, four awake segments of
  * 4, 4, 4 and 1 minutes, the owner did not get up. Night 26->27.11: the owner got up once at 05:22,
  * inside the 23-minute segment 05:05-05:28. Night 28->29.11: got up once at 09:06, inside the
- * 16-minute segment 08:55-09:11. The band records no steps while it considers the wearer asleep.
+ * 16-minute segment 08:55-09:11. Night 10->11.12 (v107): a 6-minute segment at 03:22 carried
+ * 36 steps (20+16 per minute) — a real toilet trip. The only criterion is the step count; the
+ * per-minute activity file records night steps, while the daily summary counter may stay frozen.
  */
 class SleepAwakeningsTest {
 
@@ -74,23 +76,31 @@ class SleepAwakeningsTest {
     }
 
     @Test
-    fun onlyTheLongSegmentIsGettingUpOnTheRealNights() {
+    fun longSegmentsWithoutStepsAreNotCounted() {
+        // The November nights were formerly judged by duration; with no step samples the
+        // steps-only rule counts nothing, however long the awake segment is.
         val first = SleepAwakenings.evaluate(night(night2627, wakeCount = 8), emptyList())
-        assertEquals(1, first.count)
-        assertEquals(23, first.decisions.single { it.counted }.awakening.durationMinutes)
-
+        assertEquals(0, first.count)
         val second = SleepAwakenings.evaluate(night(night2829, wakeCount = 7), emptyList())
-        assertEquals(1, second.count)
-        assertEquals(16, second.decisions.single { it.counted }.awakening.durationMinutes)
-        assertEquals(Reason.LONG_SEGMENT, second.decisions.single { it.counted }.reason)
+        assertEquals(0, second.count)
+        assertTrue(second.decisions.all { it.reason == Reason.TURNED_OVER })
     }
 
     @Test
-    fun thresholdIsFifteenMinutes() {
-        val decisions = SleepAwakenings.evaluateSegments(listOf(segment(0, 14), segment(30, 15)), emptyList())
-        assertFalse(decisions[0].counted)
-        assertTrue(decisions[1].counted)
-        assertEquals(Reason.LONG_SEGMENT, decisions[1].reason)
+    fun durationAloneDoesNotCount() {
+        val decisions = SleepAwakenings.evaluateSegments(
+            listOf(segment(0, 14), segment(30, 15), segment(60, 60)), emptyList())
+        assertFalse(decisions.any { it.counted })
+    }
+
+    @Test
+    fun realNocturiaTripCountsBySteps() {
+        // Night 10->11.12: 6-minute awake segment at 03:22, 20 steps at +3 min and 16 at +4 min.
+        val decisions = SleepAwakenings.evaluateSegments(
+            listOf(segment(0, 6)), listOf(sample(3, steps = 20), sample(4, steps = 16)))
+        assertEquals(36, decisions[0].steps)
+        assertTrue(decisions[0].counted)
+        assertEquals(Reason.STEPS, decisions[0].reason)
     }
 
     @Test
@@ -143,7 +153,7 @@ class SleepAwakeningsTest {
     fun describeExplainsEverySegment() {
         val utc = TimeZone.getTimeZone("UTC")
         val sleep = night(listOf(segment(0, 4), segment(100, 16)), wakeCount = 2)
-        val lines = SleepAwakenings.describe(sleep, SleepAwakenings.evaluate(sleep, listOf(sample(105, heartRate = 88))), utc)
+        val lines = SleepAwakenings.describe(sleep, SleepAwakenings.evaluate(sleep, listOf(sample(105, steps = 20, heartRate = 88))), utc)
         assertEquals(3, lines.size)
         assertTrue(lines[0].contains("браслет 2") && lines[0].contains("вставал 1"))
         assertTrue(lines[1].contains("4 мин") && lines[1].contains("перевернулся"))

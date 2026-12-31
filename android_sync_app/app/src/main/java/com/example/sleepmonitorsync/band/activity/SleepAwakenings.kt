@@ -18,18 +18,20 @@ import java.util.TimeZone
  * awake pairs equals the wake count of the type 0x10 summary. The file holds several revisions of
  * the night; the longest packet is the final one.
  *
- * The band does NOT record steps while it considers the wearer asleep (checked on the night 28->29.11:
- * the daily counter stayed at 134 from 02:05 to 09:56 although the owner walked about 50 steps at
- * 09:06). So steps cannot be the criterion. What separates real getting-up from turning over in the
- * data: the awake segment is long. Calibration so far (three nights, two real events): the segments
- * that contained a real getting-up lasted 23 and 16 minutes, all others 11 minutes or less.
- * An awakening therefore counts when its segment lasts at least [MIN_DURATION_MINUTES], or when
- * [MIN_STEPS] steps were recorded during it or within [WINDOW_SECONDS] after it (should the band
- * ever report them). Steps and heart rate of every segment are logged for further calibration.
+ * The ONLY criterion for a real getting-up (nocturia) is the step count: an awakening counts when
+ * at least [MIN_STEPS] steps were recorded during the awake segment or within [WINDOW_SECONDS]
+ * after it. Segment duration is NOT a criterion (owner's decision 30.12.2026, retiring the former
+ * "15 minutes OR 10 steps" rule): a long in-bed wake without steps is just restlessness.
+ *
+ * The per-minute activity file DOES record night steps during awake segments (night 10->11.12,
+ * v107: a 6-minute segment at 03:22 carried 36 steps = 20+16 per minute). The older claim that the
+ * band records no steps while asleep referred to the daily summary counter (night 28->29.11 it
+ * stayed at 134 although the owner walked about 50 steps at 09:06) — a different data source.
+ * Turning over yields 0 steps in the per-minute samples, so steps separate it from a toilet trip.
+ * Steps and heart rate of every segment are logged for further threshold calibration.
  */
 object SleepAwakenings {
 
-    const val MIN_DURATION_MINUTES = 15
     const val MIN_STEPS = 10
     const val WINDOW_SECONDS = 120
 
@@ -38,13 +40,16 @@ object SleepAwakenings {
     data class Awakening(val startSeconds: Int, val durationMinutes: Int)
 
     enum class Reason {
-        /** The awake segment lasts at least [MIN_DURATION_MINUTES]. */
+        /**
+         * Legacy: produced only by the retired 15-minute rule. No longer assigned to new
+         * segments; kept so details persisted by older app versions still parse and display.
+         */
         LONG_SEGMENT,
 
-        /** A short segment with at least [MIN_STEPS] recorded steps. */
+        /** At least [MIN_STEPS] steps were recorded during the segment or its step window. */
         STEPS,
 
-        /** Short segment without steps: the sleeper just turned over. */
+        /** Fewer than [MIN_STEPS] steps: the sleeper just turned over. */
         TURNED_OVER,
     }
 
@@ -158,8 +163,9 @@ object SleepAwakenings {
     }
 
     /**
-     * Judges every awakening: its length, the steps recorded while it lasted or within
-     * [WINDOW_SECONDS] after it ended, and the heart rate during it (diagnostics only).
+     * Judges every awakening by the steps recorded while it lasted or within [WINDOW_SECONDS]
+     * after it ended; the heart rate during it is collected for diagnostics only. Duration does
+     * not affect the verdict.
      */
     fun evaluateSegments(awakenings: List<Awakening>, samples: Collection<ActivitySample>): List<Decision> =
         awakenings.map { awakening ->
@@ -170,11 +176,7 @@ object SleepAwakenings {
             val heartRates = samples
                 .filter { it.timestampSeconds in awakening.startSeconds..end }
                 .mapNotNull { it.heartRate?.takeIf { bpm -> bpm > 0 } }
-            val reason = when {
-                awakening.durationMinutes >= MIN_DURATION_MINUTES -> Reason.LONG_SEGMENT
-                steps >= MIN_STEPS -> Reason.STEPS
-                else -> Reason.TURNED_OVER
-            }
+            val reason = if (steps >= MIN_STEPS) Reason.STEPS else Reason.TURNED_OVER
             Decision(
                 awakening,
                 steps,
@@ -203,7 +205,7 @@ object SleepAwakenings {
         val time = SimpleDateFormat("HH:mm", Locale.US).apply { this.timeZone = timeZone }
         val lines = mutableListOf(
             "🛏 Пробуждения: браслет ${sleep.wakeCount}, вставал ${evaluation.count} " +
-                "(сегмент от $MIN_DURATION_MINUTES мин или от $MIN_STEPS шагов)"
+                "(от $MIN_STEPS шагов за сегмент)"
         )
         evaluation.decisions.forEach { d ->
             val heartRate = if (d.heartRateAvg != null) "${d.heartRateAvg}/${d.heartRateMax}" else "—"

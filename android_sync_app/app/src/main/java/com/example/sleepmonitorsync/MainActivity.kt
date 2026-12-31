@@ -378,7 +378,7 @@ private fun WorkManagerDiagnosticsSection(
             if (todayDetails.isEmpty()) {
                 Text("сегменты не сохранены (появятся после синхронизации)")
             } else {
-                Text("правило: сегмент ≥15 мин или ≥10 шагов")
+                Text("правило: ≥${SleepAwakenings.MIN_STEPS} шагов за сегмент")
                 todayDetails.forEach { d ->
                     val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
                         .apply { timeZone = java.util.TimeZone.getDefault() }
