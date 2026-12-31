@@ -103,6 +103,7 @@ class MainActivity : ComponentActivity() {
             SleepMonitorSyncTheme {
             val context = LocalContext.current
             var showSettings by remember { mutableStateOf(false) }
+            var syncIntervalMinutes by remember { mutableStateOf(SyncScheduler.getInterval(applicationContext)) }
             var selectedTab by remember { mutableStateOf("sync") }
             var queue by remember { mutableStateOf<SyncQueue.Pending?>(null) }
             var history by remember { mutableStateOf(SyncHistory.Snapshot(null, emptyList())) }
@@ -152,6 +153,8 @@ class MainActivity : ComponentActivity() {
                     onServerUrlBackupChange = { serverUrlBackup = it; prefs.edit().putString("serverUrlBackup", it).apply() },
                     appPin = appPin,
                     onAppPinChange = { appPin = it; prefs.edit().putString("appPin", it).apply() },
+                    syncIntervalMinutes = syncIntervalMinutes,
+                    onSyncIntervalChange = { syncIntervalMinutes = it; prefs.edit().putInt("sync_interval_minutes", it).apply(); SyncScheduler.schedule(applicationContext) },
                     onBack = { showSettings = false },
                 )
             } else {
@@ -312,6 +315,14 @@ private fun WorkManagerDiagnosticsSection(
                 "Неудачных попыток подряд: " + band.failCount,
                 color = MaterialTheme.colorScheme.error,
             )
+            if (band.failCount >= 2) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "⚠ Подключите браслет",
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
             band.lastError?.takeIf { it.isNotBlank() }?.let {
                 Text("Последняя ошибка: " + it, color = MaterialTheme.colorScheme.error)
             }
@@ -362,38 +373,22 @@ private fun WorkManagerDiagnosticsSection(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.Bold,
         )
-        if (todayDay == null) {
-            Text("нет данных")
+        if (todayDay == null || todayDetails.isEmpty()) {
+            Text("нет данных по сегментам бодрствования")
         } else {
-            Text("сон: " + formatSleep(todayDay.sleepHours))
-            val pulseDay = todayDay.pulseAvgDay.takeIf { it > 0 }
-            val pulseSleep = todayDay.pulseAvgSleep.takeIf { it > 0 }
-            if (pulseDay != null || pulseSleep != null) {
-                Text("пульс: ${pulseDay ?: "-"} / ${pulseSleep ?: "-"}")
-            }
-            if (todayDay.stepsTotal > 0) {
-                Text("шаги: " + formatSteps(todayDay.stepsTotal))
-            }
-            Text("вставал: ${todayDay.sleepAwakenings} из ${todayDetails.size} сегментов")
-            if (todayDetails.isEmpty()) {
-                Text("сегменты не сохранены (появятся после синхронизации)")
-            } else {
-                Text("правило: ≥${SleepAwakenings.MIN_STEPS} шагов за сегмент")
-                todayDetails.forEach { d ->
-                    val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
-                        .apply { timeZone = java.util.TimeZone.getDefault() }
-                        .format(java.util.Date(d.startSeconds * 1000L))
-                    val verdict = when (d.reason) {
-                        SleepAwakenings.Reason.LONG_SEGMENT -> "вставал (долго)"
-                        SleepAwakenings.Reason.STEPS -> "вставал (шаги)"
-                        else -> "перевернулся"
-                    }
-                    val pulse = if (d.heartRateAvg != null) "${d.heartRateAvg}/${d.heartRateMax ?: "-"}" else "—"
-                    Text("$time · ${d.durationMinutes} мин · шаги ${d.steps} · пульс $pulse → $verdict")
+            Text("вставал: ${todayDetails.size} сегментов")
+            Text("правило: ≥${SleepAwakenings.MIN_STEPS} шагов за сегмент")
+            todayDetails.forEach { d ->
+                val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                    .apply { timeZone = java.util.TimeZone.getDefault() }
+                    .format(java.util.Date(d.startSeconds * 1000L))
+                val verdict = when (d.reason) {
+                    SleepAwakenings.Reason.LONG_SEGMENT -> "вставал (долго)"
+                    SleepAwakenings.Reason.STEPS -> "вставал (шаги)"
+                    else -> "перевернулся"
                 }
-            }
-            if (todayDay.alco) {
-                Text("алкоголь: да")
+                val pulse = if (d.heartRateAvg != null) "${d.heartRateAvg}/${d.heartRateMax ?: "-"}" else "—"
+                Text("$time · ${d.durationMinutes} мин · шаги ${d.steps} · пульс $pulse → $verdict")
             }
         }
     }
@@ -443,6 +438,8 @@ private fun SettingsScreen(
     onServerUrlBackupChange: (String) -> Unit,
     appPin: String,
     onAppPinChange: (String) -> Unit,
+    syncIntervalMinutes: Int,
+    onSyncIntervalChange: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -492,6 +489,22 @@ private fun SettingsScreen(
             label = { Text("App PIN") },
             modifier = Modifier.fillMaxWidth()
         )
+
+        Spacer(modifier = Modifier.height(32.dp))
+        Text("Частота синхронизации", style = MaterialTheme.typography.labelLarge)
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Text("${syncIntervalMinutes} мин")
+            Spacer(modifier = Modifier.weight(1f))
+            androidx.compose.material3.Slider(
+                value = syncIntervalMinutes.toFloat(),
+                onValueChange = { onSyncIntervalChange(it.roundToInt().coerceIn(15, 1440)) },
+                valueRange = 15f..1440f,
+                steps = (1440 - 15) / 15,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Text("Минимум 15 мин (ограничение Android), максимум 1440 мин (24 ч)", style = MaterialTheme.typography.bodySmall)
 
         Spacer(modifier = Modifier.height(32.dp))
         Text("Xiaomi Band", style = MaterialTheme.typography.labelLarge)
@@ -621,13 +634,6 @@ private fun SyncHistoryTable(history: SyncHistory.Snapshot, pending: SyncQueue.P
     val today = LocalDate.now()
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            "Последние 10 дней",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
         Row(modifier = Modifier.fillMaxWidth()) {
             TableCell("Дата", 1.2f, true)
             TableCell("Сон", 1.0f, true, alignEnd = true)
@@ -645,7 +651,7 @@ private fun SyncHistoryTable(history: SyncHistory.Snapshot, pending: SyncQueue.P
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(if (isWeekend) Color(0x804A3218) else Color.Transparent),
+                    .background(if (isWeekend) Color(0x30607D8B) else Color.Transparent),
             ) {
                 TableCell(formatShortDateWeekday(date), 1.2f, alco = isAlco)
                 TableCell(formatSleep(day?.sleepHours ?: 0.0), 1.0f, alignEnd = true, alco = isAlco)

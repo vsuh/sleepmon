@@ -724,3 +724,8 @@ Commit версии: b335c8c.
 ### 27.12 — v114 build failed / fixed
 - Build errors: `SyncHelper.kt:329` Unresolved reference 'toDetail' (member extension inside the `SleepAwakenings` object, not visible from `SyncHelper`); `SleepAwakenings.kt:99` `getOrElse` expected a lambda, got a value.
 - Fixes: added `Decision.toDetail()` member function returning `SleepAwakenings.Detail`; changed `getOrElse(Reason.TURNED_OVER)` to `getOrElse { Reason.TURNED_OVER }`; removed unused top-level extension. v114 rebuild pending.
+
+## 2026-12-31 — v115: remove header, weekend color, sleep today segments, band notification, sync interval setting
+
+- v115: removed "Последние 10 дней" header from history table; weekend rows color changed to very muted gray-blue (0x30607D8B); "Сон сегодня" block now shows only awakening segments with rule (≥10 steps); after 2nd failed band attempt shows "⚠ Подключите браслет"; sync interval configurable in Settings (Slider 15..1440 min, default 15 min, stored in SharedPreferences, SyncScheduler reads it).
+- AppVersion v115. Build/verify by owner.
