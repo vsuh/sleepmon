@@ -23,14 +23,14 @@ object SyncScheduler {
     private const val DEFAULT_INTERVAL_MINUTES = 15
     private const val PREF_KEY = "sync_interval_minutes"
 
-    private fun getInterval(context: Context): Long {
+    fun getInterval(context: Context): Int {
         val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
-        return prefs.getInt(PREF_KEY, DEFAULT_INTERVAL_MINUTES).toLong()
+        return prefs.getInt(PREF_KEY, DEFAULT_INTERVAL_MINUTES)
     }
 
     fun schedule(context: Context) {
         val syncWorkRequest = PeriodicWorkRequestBuilder<SyncWorker>(
-            getInterval(context), TimeUnit.MINUTES
+            getInterval(context).toLong(), TimeUnit.MINUTES
         ).build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             WORK_NAME,
